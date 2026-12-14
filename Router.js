@@ -70,6 +70,10 @@ function handleRequest(payload) {
       return processSendTestEmail(ss, payload);
     case 'sendTeamEmails':
       return processSendTeamEmails(ss, payload);
+    case 'getDriveFolders':
+      return processGetDriveFolders(ss, payload);
+    case 'createDriveFolder':
+      return processCreateDriveFolder(ss, payload);
 
     // Judge Management (Service_Judges.js)
     case 'getAllJudges':

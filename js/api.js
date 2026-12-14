@@ -161,5 +161,21 @@ window.ApiService = {
   // 17. 批次或單隊發送正式通知信 (confirm: 正式參賽 / remind: 補件提醒 / result: 成績評語)
   async sendTeamEmails(payloadData) {
     return this.request('sendTeamEmails', payloadData);
+  },
+
+  // 18. 讀取 Google Drive 資料夾清單 (供系統設定選取報表存放目錄)
+  async getDriveFolders(parentId, currentFolderId) {
+    return this.request('getDriveFolders', {
+      parent_id: parentId || '',
+      current_folder_id: currentFolderId || ''
+    });
+  },
+
+  // 19. 於 Google Drive 建立新資料夾
+  async createDriveFolder(folderName, parentId) {
+    return this.request('createDriveFolder', {
+      folder_name: folderName,
+      parent_id: parentId || ''
+    });
   }
 };

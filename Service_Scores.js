@@ -3,6 +3,26 @@
  * 職責：處理評審評分歷史讀取、40/30/20/10 配分直接加總寫入與高併發鎖定
  */
 
+const DEFAULT_EXPORT_ROOT_FOLDER_ID = '1IBaI6zcLu_28HjuaPEcIGLVV3SU5zPGn';
+
+/**
+ * 取得雲端評分表／總表存放母資料夾 ID (優先讀取 Year_Config N欄 Export_Folder_ID，留空則退回預設值)
+ */
+function getExportRootFolderId(ss, year) {
+  try {
+    if (typeof processGetSystemConfig === 'function') {
+      const cfg = processGetSystemConfig(ss, { year: year || 115 });
+      const customId = cfg && cfg.data ? String(cfg.data.export_folder_id || '').trim() : '';
+      if (customId) {
+        return typeof extractDriveFolderId === 'function' ? extractDriveFolderId(customId) : customId;
+      }
+    }
+  } catch (e) {
+    Logger.log('getExportRootFolderId fallback: ' + e.toString());
+  }
+  return DEFAULT_EXPORT_ROOT_FOLDER_ID;
+}
+
 /**
  * 取得特定評審已評分的所有紀錄
  */
@@ -169,7 +189,7 @@ function processExportJudgeSheet(ss, payload) {
   }
 
   // 建立全新獨立 Google 試算表檔案 (存放於指定專屬資料夾，依學年度分層建檔)
-  const TARGET_ROOT_FOLDER_ID = '1IBaI6zcLu_28HjuaPEcIGLVV3SU5zPGn';
+  const TARGET_ROOT_FOLDER_ID = getExportRootFolderId(ss, year);
   const yearFolderName = `${year}學年度`;
   const standaloneTitle = `${year}學年度_【${category}】_評審${judgeCode}_${judgeName}_評分表`;
   
@@ -390,7 +410,8 @@ function processExportJudgeSheet(ss, payload) {
  * 系統管理員一次性授權 Google Drive 專屬評分表資料夾權限
  */
 function authorizeGoogleDrive() {
-  const TARGET_ROOT_FOLDER_ID = '1IBaI6zcLu_28HjuaPEcIGLVV3SU5zPGn';
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const TARGET_ROOT_FOLDER_ID = getExportRootFolderId(ss, 115);
   const folder = DriveApp.getFolderById(TARGET_ROOT_FOLDER_ID);
   Logger.log('✅ Google Drive 專屬評分表資料庫資料夾已成功授權！資料夾名稱：' + folder.getName());
 }
@@ -552,7 +573,7 @@ function processExportGroupSummarySheet(ss, payload) {
     return { status: 'error', message: '缺少組別名稱 (category)', data: null };
   }
 
-  const TARGET_ROOT_FOLDER_ID = '1IBaI6zcLu_28HjuaPEcIGLVV3SU5zPGn';
+  const TARGET_ROOT_FOLDER_ID = getExportRootFolderId(ss, year);
   const yearFolderName = `${year}學年度`;
   const standaloneTitle = `${year}學年度_【${category}】_評分總表_共識會議決審`;
 

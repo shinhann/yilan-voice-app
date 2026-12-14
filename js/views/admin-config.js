@@ -97,9 +97,24 @@ window.AdminConfigView = function() {
     email_remind_body: DEFAULT_DRAFTS.email_remind_body,
     email_result_subject: DEFAULT_DRAFTS.email_result_subject,
     email_result_body: DEFAULT_DRAFTS.email_result_body,
+    export_folder_id: '',
     mail_env: { remaining_quota: null, gmail_aliases: [], active_account_email: '' }
   });
   const [msg, setMsg] = useState('');
+
+  // 雲端硬碟資料夾選擇器狀態
+  const [showFolderPicker, setShowFolderPicker] = useState(false);
+  const [loadingFolders, setLoadingFolders] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  const [folderBrowser, setFolderBrowser] = useState({
+    parent_id: '',
+    parent_name: '我的雲端硬碟',
+    folders: [],
+    current_folder: null,
+    history: []
+  });
+  const [folderSearch, setFolderSearch] = useState('');
+  const [newFolderName, setNewFolderName] = useState('');
 
   useEffect(() => {
     loadConfigAndTeams();
@@ -166,6 +181,72 @@ window.AdminConfigView = function() {
     }));
   };
 
+  const extractDriveFolderId = (raw) => {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    const match = str.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+    if (match && match[1]) return match[1];
+    const idMatch = str.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    if (idMatch && idMatch[1]) return idMatch[1];
+    return str;
+  };
+
+  const loadDriveFolderList = async (parentId = '', pushHistory = null) => {
+    setLoadingFolders(true);
+    const res = await window.ApiService.getDriveFolders(parentId, extractDriveFolderId(config.export_folder_id));
+    setLoadingFolders(false);
+    if (res.status === 'success' && res.data) {
+      setFolderBrowser(prev => ({
+        parent_id: res.data.parent_id || '',
+        parent_name: res.data.parent_name || '我的雲端硬碟',
+        folders: Array.isArray(res.data.folders) ? res.data.folders : [],
+        current_folder: res.data.current_folder || null,
+        history: pushHistory !== null ? pushHistory : prev.history
+      }));
+    } else {
+      alert('無法讀取雲端硬碟資料夾：' + (res.message || '請確認 GAS 已授權 DriveApp 權限'));
+    }
+  };
+
+  const handleOpenFolderPicker = () => {
+    setShowFolderPicker(true);
+    setFolderSearch('');
+    loadDriveFolderList('', []);
+  };
+
+  const handleEnterSubfolder = (folder) => {
+    const nextHistory = [...folderBrowser.history, { id: folderBrowser.parent_id, name: folderBrowser.parent_name }];
+    setFolderSearch('');
+    loadDriveFolderList(folder.id, nextHistory);
+  };
+
+  const handleGoParentFolder = () => {
+    if (folderBrowser.history.length === 0) return;
+    const prevItem = folderBrowser.history[folderBrowser.history.length - 1];
+    const nextHistory = folderBrowser.history.slice(0, -1);
+    setFolderSearch('');
+    loadDriveFolderList(prevItem.id, nextHistory);
+  };
+
+  const handleCreateFolder = async () => {
+    const name = newFolderName.trim();
+    if (!name) {
+      alert('請輸入要建立的資料夾名稱');
+      return;
+    }
+    setCreatingFolder(true);
+    const res = await window.ApiService.createDriveFolder(name, folderBrowser.parent_id);
+    setCreatingFolder(false);
+    if (res.status === 'success' && res.data) {
+      setConfig(prev => ({ ...prev, export_folder_id: res.data.id }));
+      setNewFolderName('');
+      await loadDriveFolderList(folderBrowser.parent_id, folderBrowser.history);
+      setMsg(`📁 ${res.message}（請記得點擊「儲存全部設定」寫入試算表！）`);
+    } else {
+      alert('建立資料夾失敗：' + (res.message || '未知錯誤'));
+    }
+  };
+
   const handleSave = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     setSaving(true);
@@ -185,7 +266,8 @@ window.AdminConfigView = function() {
       email_remind_subject: config.email_remind_subject,
       email_remind_body: config.email_remind_body,
       email_result_subject: config.email_result_subject,
-      email_result_body: config.email_result_body
+      email_result_body: config.email_result_body,
+      export_folder_id: extractDriveFolderId(config.export_folder_id)
     });
 
     setSaving(false);
@@ -297,7 +379,8 @@ window.AdminConfigView = function() {
       email_remind_subject: config.email_remind_subject,
       email_remind_body: config.email_remind_body,
       email_result_subject: config.email_result_subject,
-      email_result_body: config.email_result_body
+      email_result_body: config.email_result_body,
+      export_folder_id: extractDriveFolderId(config.export_folder_id)
     });
 
     const res = await window.ApiService.sendTestEmail({
@@ -418,6 +501,163 @@ window.AdminConfigView = function() {
               className="w-full p-2 border rounded-lg"
               placeholder="https://..."
             />
+          </div>
+
+          <div className="md:col-span-3 pt-2 border-t border-gray-100">
+            <label className="block font-bold text-gray-700 mb-1">
+              📁 雲端評分表／總表存放母資料夾 ID（Year_Config N 欄 Export_Folder_ID）
+            </label>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={config.export_folder_id || ''}
+                onChange={(e) => setConfig({ ...config, export_folder_id: extractDriveFolderId(e.target.value) })}
+                className="flex-1 p-2 border rounded-lg font-mono text-xs"
+                placeholder="可貼上 Google Drive 資料夾網址或 ID（留空則使用系統預設資料夾）"
+              />
+              <button
+                type="button"
+                onClick={handleOpenFolderPicker}
+                className="px-3.5 py-2 bg-emerald-700 hover:bg-emerald-800 text-white rounded-lg font-bold flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <span className="material-icons text-sm mr-1">folder_open</span>
+                瀏覽／選擇雲端資料夾
+              </button>
+              {extractDriveFolderId(config.export_folder_id) && (
+                <a
+                  href={`https://drive.google.com/drive/folders/${extractDriveFolderId(config.export_folder_id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3 py-2 bg-stone-100 hover:bg-stone-200 text-stone-800 border border-stone-300 rounded-lg font-bold flex items-center justify-center shrink-0"
+                >
+                  <span className="material-icons text-sm mr-1">open_in_new</span>
+                  開啟資料夾
+                </a>
+              )}
+            </div>
+            <p className="text-[11px] text-gray-500 mt-1">
+              匯出「評審個人雲端評分表」與「共識會議雲端總表」時，會自動在此資料夾內建立「{config.current_year}學年度」子資料夾並存檔。
+            </p>
+
+            {showFolderPicker && (
+              <div className="mt-3 p-4 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="font-black text-emerald-950 text-xs">
+                      📂 目前位置：{folderBrowser.parent_name}
+                    </span>
+                    {folderBrowser.history.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleGoParentFolder}
+                        disabled={loadingFolders}
+                        className="px-2 py-0.5 bg-white border border-emerald-300 text-emerald-900 rounded text-[11px] font-bold hover:bg-emerald-100 cursor-pointer"
+                      >
+                        ⬅ 回上一層
+                      </button>
+                    )}
+                    {folderBrowser.parent_id && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfig(prev => ({ ...prev, export_folder_id: folderBrowser.parent_id }));
+                          setShowFolderPicker(false);
+                          setMsg(`📁 已選取資料夾「${folderBrowser.parent_name}」（請記得點擊「儲存全部設定」！）`);
+                        }}
+                        className="px-2.5 py-0.5 bg-emerald-700 text-white rounded text-[11px] font-bold hover:bg-emerald-800 cursor-pointer"
+                      >
+                        ✓ 選用此資料夾
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowFolderPicker(false)}
+                    className="text-gray-500 hover:text-gray-800 text-xs font-bold cursor-pointer"
+                  >
+                    ✕ 收合
+                  </button>
+                </div>
+
+                {folderBrowser.current_folder && (
+                  <div className="text-[11px] bg-white px-3 py-1.5 rounded-lg border border-emerald-200 text-emerald-900 font-bold">
+                    目前設定資料夾名稱：{folderBrowser.current_folder.name}（ID: {folderBrowser.current_folder.id}）
+                  </div>
+                )}
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={folderSearch}
+                    onChange={(e) => setFolderSearch(e.target.value)}
+                    placeholder="🔍 篩選資料夾名稱..."
+                    className="flex-1 px-2.5 py-1.5 bg-white border border-emerald-200 rounded-lg text-xs"
+                  />
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={newFolderName}
+                      onChange={(e) => setNewFolderName(e.target.value)}
+                      placeholder="新資料夾名稱"
+                      className="px-2.5 py-1.5 bg-white border border-emerald-200 rounded-lg text-xs w-40"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCreateFolder}
+                      disabled={creatingFolder}
+                      className="px-3 py-1.5 bg-amber-800 hover:bg-amber-900 text-white rounded-lg text-xs font-bold cursor-pointer shrink-0"
+                    >
+                      {creatingFolder ? '建立中...' : '➕ 建立並選用'}
+                    </button>
+                  </div>
+                </div>
+
+                {loadingFolders ? (
+                  <div className="text-xs text-emerald-800 py-4 text-center font-bold">正在讀取 Google 雲端硬碟資料夾清單...</div>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto divide-y divide-emerald-100 bg-white rounded-lg border border-emerald-200">
+                    {folderBrowser.folders
+                      .filter(f => !folderSearch.trim() || f.name.toLowerCase().includes(folderSearch.trim().toLowerCase()))
+                      .map(f => (
+                        <div key={f.id} className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-emerald-50/70 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => handleEnterSubfolder(f)}
+                            className="flex items-center gap-1.5 text-left font-bold text-gray-800 hover:text-emerald-900 cursor-pointer flex-1 truncate"
+                            title="點擊進入此資料夾查看子資料夾"
+                          >
+                            <span className="material-icons text-amber-600 text-base">folder</span>
+                            <span className="truncate">{f.name}</span>
+                          </button>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => handleEnterSubfolder(f)}
+                              className="px-2 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded text-[11px] font-bold cursor-pointer"
+                            >
+                              進入
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setConfig(prev => ({ ...prev, export_folder_id: f.id }));
+                                setShowFolderPicker(false);
+                                setMsg(`📁 已選取資料夾「${f.name}」（請記得點擊「儲存全部設定」寫入試算表！）`);
+                              }}
+                              className="px-2.5 py-1 bg-emerald-700 hover:bg-emerald-800 text-white rounded text-[11px] font-bold cursor-pointer"
+                            >
+                              選取
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    {folderBrowser.folders.filter(f => !folderSearch.trim() || f.name.toLowerCase().includes(folderSearch.trim().toLowerCase())).length === 0 && (
+                      <div className="p-4 text-center text-xs text-gray-400">此目錄下無符合的資料夾</div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

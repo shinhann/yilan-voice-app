@@ -11,7 +11,8 @@ const YEAR_CONFIG_HEADERS_V77 = [
   'Category_Group_Map', 'Email_Sender_Config',
   'Email_Confirm_Subject', 'Email_Confirm_Body',
   'Email_Remind_Subject', 'Email_Remind_Body',
-  'Email_Result_Subject', 'Email_Result_Body'
+  'Email_Result_Subject', 'Email_Result_Body',
+  'Export_Folder_ID'
 ];
 
 const DEFAULT_EMAIL_DRAFTS = {
@@ -159,7 +160,8 @@ function processGetSystemConfig(ss, payload) {
       DEFAULT_EMAIL_DRAFTS.remind_subject,                 // J欄: Email_Remind_Subject
       DEFAULT_EMAIL_DRAFTS.remind_body,                    // K欄: Email_Remind_Body
       DEFAULT_EMAIL_DRAFTS.result_subject,                 // L欄: Email_Result_Subject
-      DEFAULT_EMAIL_DRAFTS.result_body                     // M欄: Email_Result_Body
+      DEFAULT_EMAIL_DRAFTS.result_body,                    // M欄: Email_Result_Body
+      ''                                                   // N欄: Export_Folder_ID
     ];
     yearSheet.appendRow(newRow);
     targetRow = newRow;
@@ -229,6 +231,7 @@ function processGetSystemConfig(ss, payload) {
       // 向下相容欄位
       email_subject: String(targetRow[7] || DEFAULT_EMAIL_DRAFTS.confirm_subject),
       email_body: String(targetRow[8] || DEFAULT_EMAIL_DRAFTS.confirm_body),
+      export_folder_id: String(targetRow[13] || '').trim(),
       mail_env: mailEnv
     }
   };
@@ -252,6 +255,7 @@ function processSaveSystemConfig(ss, payload) {
   const remind_body = payload.email_remind_body ?? DEFAULT_EMAIL_DRAFTS.remind_body;
   const result_subject = payload.email_result_subject ?? DEFAULT_EMAIL_DRAFTS.result_subject;
   const result_body = payload.email_result_body ?? DEFAULT_EMAIL_DRAFTS.result_body;
+  const export_folder_id = extractDriveFolderId(payload.export_folder_id ?? payload.Export_Folder_ID ?? '');
 
   let yearSheet = ss.getSheetByName('Year_Config');
   if (!yearSheet) {
@@ -285,7 +289,8 @@ function processSaveSystemConfig(ss, payload) {
     remind_subject,
     remind_body,
     result_subject,
-    result_body
+    result_body,
+    export_folder_id
   ];
 
   if (rowIndex !== -1) {
@@ -404,7 +409,7 @@ function processCheckSystemHealth(ss, payload) {
       : `欄位未對齊 — 缺失欄位: [${teamsAlign.missing.join(', ') || '無'}]`
   });
 
-  // 3. Year_Config 年度與郵件草稿表欄位對齊檢測 (A ~ M 欄，共 13 欄)
+  // 3. Year_Config 年度與郵件草稿表欄位對齊檢測 (A ~ N 欄，共 14 欄)
   const configRes = processGetSystemConfig(ss, { year: reqYear });
   const yearSheet = ss.getSheetByName('Year_Config');
   const yearAlign = verifySheetHeaderAlignment(yearSheet, YEAR_CONFIG_HEADERS_V77);
@@ -412,10 +417,10 @@ function processCheckSystemHealth(ss, payload) {
 
   checks.push({
     id: 'year_config_alignment',
-    title: '3. 年度設定與郵件草稿欄位對齊 (Year_Config A~M 共 13 欄)',
+    title: '3. 年度設定與郵件草稿欄位對齊 (Year_Config A~N 共 14 欄)',
     status: (yearAlign.aligned && hasConfig) ? 'pass' : 'fail',
     detail: (yearAlign.aligned && hasConfig)
-      ? `A 欄 ～ M 欄共 ${YEAR_CONFIG_HEADERS_V77.length} 個欄位完全對齊（G欄公用信箱設定、H~M欄三封信件草稿皆已就緒｜系統狀態：${configRes.data.is_judging_open ? '🟢 開放評分中' : '🔴 評分鎖定中'}）`
+      ? `A 欄 ～ N 欄共 ${YEAR_CONFIG_HEADERS_V77.length} 個欄位完全對齊（G欄公用信箱、H~M欄三封信件草稿、N欄匯出資料夾皆已就緒｜系統狀態：${configRes.data.is_judging_open ? '🟢 開放評分中' : '🔴 評分鎖定中'}）`
       : `欄位未對齊 — 缺失: [${yearAlign.missing.join(', ') || '無'}]；名稱不符: [${yearAlign.mismatched.join(', ') || '無'}]`
   });
 
@@ -1016,4 +1021,100 @@ function processSendTeamEmails(ss, payload) {
       mail_env: mailEnv
     }
   };
+}
+
+/**
+ * 從 Google Drive 資料夾網址或純 ID 字串中萃取出資料夾 ID
+ */
+function extractDriveFolderId(rawInput) {
+  const str = String(rawInput || '').trim();
+  if (!str) return '';
+  const match = str.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+  if (match && match[1]) return match[1];
+  const idMatch = str.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idMatch && idMatch[1]) return idMatch[1];
+  return str;
+}
+
+/**
+ * 讀取目前授權帳號之 Google Drive 資料夾清單 (預設讀取我的雲端硬碟第一層，支援進入子資料夾)
+ */
+function processGetDriveFolders(ss, payload) {
+  try {
+    const parentId = extractDriveFolderId(payload.parent_id || '');
+    const currentFolderId = extractDriveFolderId(payload.current_folder_id || '');
+    const parentFolder = parentId ? DriveApp.getFolderById(parentId) : DriveApp.getRootFolder();
+
+    const folders = [];
+    const iter = parentFolder.getFolders();
+    let count = 0;
+    while (iter.hasNext() && count < 100) {
+      const f = iter.next();
+      folders.push({
+        id: f.getId(),
+        name: f.getName(),
+        url: f.getUrl()
+      });
+      count++;
+    }
+    folders.sort((a, b) => a.name.localeCompare(b.name, 'zh-TW'));
+
+    let currentFolderInfo = null;
+    if (currentFolderId) {
+      try {
+        const cf = DriveApp.getFolderById(currentFolderId);
+        currentFolderInfo = { id: cf.getId(), name: cf.getName(), url: cf.getUrl() };
+      } catch (e) {
+        currentFolderInfo = { id: currentFolderId, name: '（無法存取或無權限的資料夾）', url: '' };
+      }
+    }
+
+    return {
+      status: 'success',
+      data: {
+        parent_id: parentId,
+        parent_name: parentId ? parentFolder.getName() : '我的雲端硬碟',
+        folders: folders,
+        truncated: iter.hasNext(),
+        current_folder: currentFolderInfo
+      }
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: '讀取雲端硬碟資料夾失敗：' + err.toString(),
+      data: null
+    };
+  }
+}
+
+/**
+ * 於 Google Drive 建立新資料夾並回傳資訊
+ */
+function processCreateDriveFolder(ss, payload) {
+  try {
+    const folderName = String(payload.folder_name || '').trim();
+    if (!folderName) {
+      return { status: 'error', message: '請輸入資料夾名稱', data: null };
+    }
+    const parentId = extractDriveFolderId(payload.parent_id || '');
+    const parentFolder = parentId ? DriveApp.getFolderById(parentId) : DriveApp.getRootFolder();
+    const created = parentFolder.createFolder(folderName);
+
+    return {
+      status: 'success',
+      message: `已於「${parentId ? parentFolder.getName() : '我的雲端硬碟'}」建立資料夾：${created.getName()}`,
+      data: {
+        id: created.getId(),
+        name: created.getName(),
+        url: created.getUrl()
+      }
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: '建立雲端資料夾失敗：' + err.toString(),
+      data: null
+    };
+  }
 }

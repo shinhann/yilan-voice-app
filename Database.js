@@ -19,7 +19,8 @@ const DB_SCHEMA = {
     'Category_Group_Map', 'Email_Sender_Config',
     'Email_Confirm_Subject', 'Email_Confirm_Body',
     'Email_Remind_Subject', 'Email_Remind_Body',
-    'Email_Result_Subject', 'Email_Result_Body'
+    'Email_Result_Subject', 'Email_Result_Body',
+    'Export_Folder_ID'
   ],
   'Teams': [
     'Team_ID', 'Competition_Year', 'Category', 'Group_Name', 'School', 'Work_Title', 'Description',
