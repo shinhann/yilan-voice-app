@@ -52,6 +52,7 @@ window.AdminReportsView = function() {
   const [judges, setJudges] = useState([]);
   const [scores, setScores] = useState([]);
   const [decisionsMap, setDecisionsMap] = useState({});
+  const [autoSaveNotice, setAutoSaveNotice] = useState('');
 
   // 模態視窗狀態：modalType: null | 'county' | 'judge' | 'public' | 'roster'
   const [modalType, setModalType] = useState(null);
@@ -82,13 +83,17 @@ window.AdminReportsView = function() {
 
   const loadData = async () => {
     setLoading(true);
+    setAutoSaveNotice('');
     const res = await window.ApiService.getAdminResults(window.APP_CONFIG.CURRENT_YEAR);
     if (res.status === 'success' && res.data) {
-      setTeams(Array.isArray(res.data.teams) ? res.data.teams : []);
-      setJudges(Array.isArray(res.data.judges) ? res.data.judges : []);
-      setScores(Array.isArray(res.data.scores) ? res.data.scores : []);
+      const loadedTeams = Array.isArray(res.data.teams) ? res.data.teams : [];
+      const loadedJudges = Array.isArray(res.data.judges) ? res.data.judges : [];
+      const loadedScores = Array.isArray(res.data.scores) ? res.data.scores : [];
+      setTeams(loadedTeams);
+      setJudges(loadedJudges);
+      setScores(loadedScores);
 
-      // 讀取雲端已存之 Final_Results
+      // 1. 以雲端已存之 Final_Results 為準
       const dMap = {};
       const loadedFinals = Array.isArray(res.data.final_results) ? res.data.final_results : [];
       loadedFinals.forEach(fr => {
@@ -102,19 +107,78 @@ window.AdminReportsView = function() {
         }
       });
 
-      // 同時檢查本地 LocalStorage 暫存
+      // 2. 檢查是否有「尚未儲存至雲端 (saved === false)」的本機修改，若有則先自動存回雲端再開啟
       try {
-        const cached = localStorage.getItem(`consensus_decisions_${window.APP_CONFIG.CURRENT_YEAR}`);
+        const storageKey = `consensus_decisions_${window.APP_CONFIG.CURRENT_YEAR}`;
+        const cached = localStorage.getItem(storageKey);
         if (cached) {
           const localDraftMap = JSON.parse(cached);
-          Object.keys(localDraftMap).forEach(tid => {
-            if (localDraftMap[tid]) {
-              dMap[tid] = { ...dMap[tid], ...localDraftMap[tid] };
+          const unsavedTids = Object.keys(localDraftMap).filter(
+            tid => localDraftMap[tid] && localDraftMap[tid].saved === false
+          );
+
+          if (unsavedTids.length > 0) {
+            const unsavedSet = new Set(unsavedTids);
+            const payloadResults = [];
+
+            CATEGORIES.forEach(cat => {
+              const catItems = computeProcessedDataForCategory(
+                cat,
+                loadedTeams,
+                loadedJudges,
+                loadedScores,
+                dMap
+              );
+              catItems.forEach((item, idx) => {
+                if (!unsavedSet.has(item.team_id)) return;
+                const draft = localDraftMap[item.team_id] || {};
+                const recSummaryParts = item.judgeDetails
+                  .filter(d => d.award_rec)
+                  .map(d => `${d.judge_code}:${d.award_rec}`);
+                payloadResults.push({
+                  team_id: item.team_id,
+                  category: cat,
+                  group_name: item.team_name || '',
+                  team_name: item.team_name || '',
+                  average_score: item.avg_score !== null ? item.avg_score : '',
+                  rank: item.final_rank !== null ? item.final_rank : (idx + 1),
+                  rank_award: String(draft.rank_award || ''),
+                  feature_award: String(draft.feature_award || ''),
+                  rec_judge_summary: recSummaryParts.join(' / ')
+                });
+              });
+            });
+
+            if (payloadResults.length > 0) {
+              const saveRes = await window.ApiService.saveFinalResults(
+                payloadResults,
+                '',
+                window.APP_CONFIG.CURRENT_YEAR
+              );
+              if (saveRes && saveRes.status === 'success') {
+                payloadResults.forEach(p => {
+                  dMap[p.team_id] = {
+                    feature_award: p.feature_award,
+                    rank_award: p.rank_award,
+                    saved: true
+                  };
+                  if (localDraftMap[p.team_id]) {
+                    localDraftMap[p.team_id] = {
+                      ...localDraftMap[p.team_id],
+                      saved: true
+                    };
+                  }
+                });
+                localStorage.setItem(storageKey, JSON.stringify(localDraftMap));
+                setAutoSaveNotice(`已自動將本機尚未儲存的 ${payloadResults.length} 筆決審異動同步至雲端資料庫 (Final_Results)。`);
+              } else {
+                alert('偵測到本機有未儲存的決審異動，但自動同步雲端失敗：' + (saveRes?.message || '請至「共識會議」手動儲存'));
+              }
             }
-          });
+          }
         }
       } catch (e) {
-        console.warn('讀取本地暫存失敗', e);
+        console.warn('檢查/同步本機未存草稿失敗', e);
       }
 
       setDecisionsMap(dMap);
@@ -125,8 +189,8 @@ window.AdminReportsView = function() {
   };
 
   // 取得組別指派的 3 位評審
-  const getJudgesForCategory = (cat) => {
-    const matched = judges.filter(j => {
+  const computeJudgesForCategory = (cat, judgesList) => {
+    const matched = judgesList.filter(j => {
       const code = String(j.judge_code || j.Judge_Code || '').trim();
       const catShort = String(j.category_short || j.Category_Short || '');
       if (!code) return false;
@@ -146,7 +210,7 @@ window.AdminReportsView = function() {
 
     const fallbackCodes = DEFAULT_CATEGORY_JUDGES[cat] || ['A', 'B', 'C'];
     return fallbackCodes.map(c => {
-      const found = judges.find(j => String(j.judge_code || j.Judge_Code) === c);
+      const found = judgesList.find(j => String(j.judge_code || j.Judge_Code) === c);
       return {
         code: c,
         name: found ? String(found.judge_name || found.Judge_Name) : `評審${c}`
@@ -154,11 +218,13 @@ window.AdminReportsView = function() {
     });
   };
 
-  // 核心演算法：計算某組別所有隊伍之成績、名次與三位評審資料
-  const getProcessedDataForCategory = (cat) => {
-    const catJudges = getJudgesForCategory(cat);
+  const getJudgesForCategory = (cat) => computeJudgesForCategory(cat, judges);
 
-    const groupTeams = teams.filter(t => {
+  // 核心演算法：計算某組別所有隊伍之成績、名次與三位評審資料
+  const computeProcessedDataForCategory = (cat, teamsList, judgesList, scoresList, decMap) => {
+    const catJudges = computeJudgesForCategory(cat, judgesList);
+
+    const groupTeams = teamsList.filter(t => {
       const c = String(t.category || t.Category || t.group_name || t.Group_Name || '').trim();
       const matchesCat = c === cat;
       const slides = (t.slides_link || t.Slides_Link || '').trim();
@@ -172,7 +238,7 @@ window.AdminReportsView = function() {
       const scoredList = [];
       groupTeams.forEach(t => {
         const tid = String(t.team_id || t.Team_ID);
-        const rec = scores.find(s => String(s.team_id) === tid && String(s.judge_code) === j.code);
+        const rec = scoresList.find(s => String(s.team_id) === tid && String(s.judge_code) === j.code);
         if (rec && rec.total_score !== undefined && rec.total_score !== '') {
           scoredList.push({ tid, score: Number(rec.total_score) });
         }
@@ -190,7 +256,7 @@ window.AdminReportsView = function() {
     const enriched = groupTeams.map((t, idx) => {
       const tid = String(t.team_id || t.Team_ID);
       const judgeDetails = catJudges.map(j => {
-        const rec = scores.find(s => String(s.team_id) === tid && String(s.judge_code) === j.code);
+        const rec = scoresList.find(s => String(s.team_id) === tid && String(s.judge_code) === j.code);
         const rank = judgeRankMap[j.code]?.[tid] ?? null;
         return {
           judge_code: j.code,
@@ -217,7 +283,7 @@ window.AdminReportsView = function() {
         ? validRanks.reduce((acc, cur) => acc + cur.rank, 0)
         : null;
 
-      const dec = decisionsMap[tid] || { feature_award: '', rank_award: '' };
+      const dec = decMap[tid] || { feature_award: '', rank_award: '' };
 
       return {
         seq_index: idx + 1,
@@ -258,6 +324,9 @@ window.AdminReportsView = function() {
       final_rank: sumRankLookup[item.team_id] ?? (idx + 1)
     }));
   };
+
+  const getProcessedDataForCategory = (cat) =>
+    computeProcessedDataForCategory(cat, teams, judges, scores, decisionsMap);
 
   // 列印執行函式
   const executePrint = (docTitle) => {
@@ -532,6 +601,22 @@ window.AdminReportsView = function() {
           同步最新成績與得獎名單
         </button>
       </div>
+
+      {autoSaveNotice && (
+        <div className="no-print bg-emerald-50 border border-emerald-300 text-emerald-900 px-4 py-3 rounded-xl text-sm font-bold flex items-center justify-between shadow-2xs">
+          <div className="flex items-center gap-2">
+            <span className="material-icons text-emerald-700 text-lg">cloud_done</span>
+            <span>{autoSaveNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAutoSaveNotice('')}
+            className="text-emerald-700 hover:text-emerald-950 text-xs font-black cursor-pointer"
+          >
+            關閉
+          </button>
+        </div>
+      )}
 
       {/* ==================== 專區 1：🏛️ 縣府備查版 — 評審決審評分總表 ==================== */}
       <section className="no-print bg-white rounded-2xl border-2 border-stone-200 p-6 shadow-sm space-y-4">
