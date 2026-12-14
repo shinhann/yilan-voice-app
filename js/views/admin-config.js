@@ -11,7 +11,12 @@ window.AdminConfigView = function() {
       from_alias: '',
       reply_to: '',
       bcc_self: false,
-      test_email: ''
+      test_email: '',
+      draft_images: {
+        confirm: '',
+        remind: '',
+        result: ''
+      }
     },
     email_confirm_subject: '【115簡報達人擂台賽】正式參賽與作品收件確認通知 — {學校}【{隊伍名稱}】',
     email_confirm_body:
@@ -30,7 +35,7 @@ window.AdminConfigView = function() {
 ■ 貴隊提交之各項作品連結（請務必點擊下方連結自我檢核雲端權限是否皆已開啟為「知道連結的任何人皆可檢視」）：
 {作品連結清單}
 
-📅 後續重要時程提醒：
+■ 後續重要時程提醒：
 • 專家評審作業完成後，預計於 115年12月11日（五）公告成績，並以 Email 寄發評審委員指導評語回饋。
 • 榮獲「特優、優等」之團隊，將受邀於 115年12月20日（日）出席「宜蘭縣科技競賽暨數位親子嘉年華」現場受獎及成果展現。
 
@@ -45,13 +50,13 @@ window.AdminConfigView = function() {
 感謝貴隊報名參與「{學年度}學年度 宜蘭縣瘋學習簡報達人擂台賽」（作品名稱：《{作品名稱}》）。
 工作小組於進行賽前形式審查時，發現貴隊提交之作品資料有以下項目需請協助確認或補正：
 
-⚠️ 【審查需補正事項】：
+■ 【審查需補正事項】：
 {補件異常備註}
 
 ■ 貴隊目前登記之作品連結如下（請點擊測試是否已開啟「知道連結者皆可檢視」之公開共用權限）：
 {作品連結清單}
 
-📌 請於形式審查補正期限（115年11月16日 16:00）前完成權限開啟或補件，並回覆本信件或聯繫承辦單位確認，以免影響後續評審給分權益。
+■ 請於形式審查補正期限（115年11月16日 16:00）前完成權限開啟或補件，並回覆本信件或聯繫承辦單位確認，以免影響後續評審給分權益。
 
 宜蘭縣政府教育網路中心 ／ 簡報達人擂台賽工作小組 敬上`,
 
@@ -62,13 +67,13 @@ window.AdminConfigView = function() {
 感謝貴隊熱情參與「{學年度}學年度 宜蘭縣國民中小學瘋學習簡報達人擂台賽」！
 本屆賽事經評審委員專業評選與決審共識會議討論，貴隊作品《{作品名稱}》（組別：{參賽組別}）表現優異，評選結果如下：
 
-🏆 【貴隊榮獲獎項】：
+■ 【貴隊榮獲獎項】：
 {榮獲獎項總覽}
 
-🎁 【獎勵內容與領獎說明】：
+■ 【獎勵內容與領獎說明】：
 {獎勵與頒獎說明}
 
-💬 【評審委員專業指導與回饋】（依匿名方式呈現）：
+■ 【評審委員專業指導與回饋】（依匿名方式呈現）：
 {評審評語彙整}
 
 再次肯定同學們在問題探究、心智圖邏輯思考與簡報表達上的用心投入，也感謝指導老師的辛勤帶領！
@@ -81,8 +86,16 @@ window.AdminConfigView = function() {
   const [sendingTest, setSendingTest] = useState(false);
   const [activeDraftTab, setActiveDraftTab] = useState('confirm'); // 'confirm' | 'remind' | 'result'
   const [teams, setTeams] = useState([]);
+  const [finalResults, setFinalResults] = useState([]);
+  const [scores, setScores] = useState([]);
   const [sampleTeamId, setSampleTeamId] = useState('');
   const [showPreviewModal, setShowPreviewModal] = useState(false);
+
+  // 草稿附圖瀏覽器狀態
+  const [showImagePicker, setShowImagePicker] = useState(false);
+  const [loadingImages, setLoadingImages] = useState(false);
+  const [driveImages, setDriveImages] = useState([]);
+  const [imagePickerFolderName, setImagePickerFolderName] = useState('我的雲端硬碟');
 
   const [config, setConfig] = useState({
     current_year: window.APP_CONFIG.CURRENT_YEAR,
@@ -122,21 +135,27 @@ window.AdminConfigView = function() {
 
   const loadConfigAndTeams = async () => {
     setLoading(true);
-    const [cfgRes, teamsRes] = await Promise.all([
+    const [cfgRes, teamsRes, adminRes] = await Promise.all([
       window.ApiService.getSystemConfig(window.APP_CONFIG.CURRENT_YEAR),
-      window.ApiService.getAllTeams(window.APP_CONFIG.CURRENT_YEAR)
+      window.ApiService.getAllTeams(window.APP_CONFIG.CURRENT_YEAR),
+      window.ApiService.getAdminResults(window.APP_CONFIG.CURRENT_YEAR)
     ]);
 
     if (cfgRes.status === 'success' && cfgRes.data) {
       const d = cfgRes.data;
+      const mergedSender = {
+        ...DEFAULT_DRAFTS.sender_config,
+        ...(d.sender_config || {}),
+        draft_images: {
+          ...DEFAULT_DRAFTS.sender_config.draft_images,
+          ...((d.sender_config && d.sender_config.draft_images) || {})
+        },
+        test_email: (d.sender_config && d.sender_config.test_email) || (d.mail_env && d.mail_env.active_account_email) || ''
+      };
       setConfig(prev => ({
         ...prev,
         ...d,
-        sender_config: {
-          ...DEFAULT_DRAFTS.sender_config,
-          ...(d.sender_config || {}),
-          test_email: (d.sender_config && d.sender_config.test_email) || (d.mail_env && d.mail_env.active_account_email) || ''
-        },
+        sender_config: mergedSender,
         email_confirm_subject: d.email_confirm_subject || DEFAULT_DRAFTS.email_confirm_subject,
         email_confirm_body: d.email_confirm_body || DEFAULT_DRAFTS.email_confirm_body,
         email_remind_subject: d.email_remind_subject || DEFAULT_DRAFTS.email_remind_subject,
@@ -149,6 +168,10 @@ window.AdminConfigView = function() {
     if (teamsRes.status === 'success' && Array.isArray(teamsRes.data) && teamsRes.data.length > 0) {
       setTeams(teamsRes.data);
       setSampleTeamId(teamsRes.data[0].team_id || teamsRes.data[0].Team_ID || '');
+    }
+    if (adminRes && adminRes.status === 'success' && adminRes.data) {
+      setFinalResults(Array.isArray(adminRes.data.final_results) ? adminRes.data.final_results : []);
+      setScores(Array.isArray(adminRes.data.scores) ? adminRes.data.scores : []);
     }
     setLoading(false);
   };
@@ -226,6 +249,29 @@ window.AdminConfigView = function() {
     const nextHistory = folderBrowser.history.slice(0, -1);
     setFolderSearch('');
     loadDriveFolderList(prevItem.id, nextHistory);
+  };
+
+  const extractDriveFileId = (raw) => {
+    const str = String(raw || '').trim();
+    if (!str) return '';
+    const dMatch = str.match(/\/d\/([a-zA-Z0-9_-]+)/);
+    if (dMatch && dMatch[1]) return dMatch[1];
+    const idMatch = str.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+    if (idMatch && idMatch[1]) return idMatch[1];
+    return str;
+  };
+
+  const handleOpenImagePicker = async () => {
+    setShowImagePicker(true);
+    setLoadingImages(true);
+    const res = await window.ApiService.getDriveImages(extractDriveFolderId(config.export_folder_id));
+    setLoadingImages(false);
+    if (res.status === 'success' && res.data) {
+      setDriveImages(Array.isArray(res.data.images) ? res.data.images : []);
+      setImagePickerFolderName(res.data.folder_name || '我的雲端硬碟');
+    } else {
+      alert('無法讀取雲端圖片：' + (res.message || '請確認 GAS 已授權 DriveApp 權限'));
+    }
   };
 
   const handleCreateFolder = async () => {
@@ -319,11 +365,60 @@ window.AdminConfigView = function() {
       : `${t.teacher1_name || '陳大文老師'} (${t.teacher1_phone || t.contact_phone || '0912-345678'})`;
 
     const linksBlock = [
-      `• 📊 簡報檔連結：${t.slides_link || '（未提供）'}`,
-      `• 🧠 Mindomo心智圖連結：${t.mindmap_link || '（未提供）'}`,
-      `• 🎬 說明影片檔連結：${t.video_link || '（未提供）'}`,
-      `• 📄 著作權授權同意書：${t.consent_link || '（未提供）'}`
+      `• ■ 簡報檔連結：${t.slides_link || '（未提供）'}`,
+      `• ■ Mindomo心智圖連結：${t.mindmap_link || '（未提供）'}`,
+      `• ■ 說明影片檔連結：${t.video_link || '（未提供）'}`,
+      `• ■ 著作權授權同意書：${t.consent_link || '（未提供）'}`
     ].join('\n');
+
+    // 讀取該樣本隊伍的真實得獎紀錄 (Final_Results) 與評審評語 (Scores)
+    const tId = String(t.team_id || t.Team_ID || '').trim();
+    const realFinal = tId ? finalResults.find(fr => String(fr.team_id || '').trim() === tId) : null;
+    const realScores = tId ? scores.filter(s => String(s.team_id || '').trim() === tId) : [];
+
+    const rankAward = realFinal ? String(realFinal.rank_award || '').trim() : (tId ? '' : '特優（範例）');
+    const featureAward = realFinal ? String(realFinal.feature_award || '').trim() : (tId ? '' : '簡報之星（範例）');
+
+    let awardSummary = '';
+    if (realFinal) {
+      if (rankAward && featureAward) {
+        awardSummary = `恭喜榮獲 特色優選獎【${rankAward}】 暨 特色表現獎【${featureAward}】殊榮！`;
+      } else if (rankAward) {
+        awardSummary = `恭喜榮獲 特色優選獎【${rankAward}】殊榮！`;
+      } else if (featureAward) {
+        awardSummary = `恭喜榮獲 特色表現獎【${featureAward}】肯定！`;
+      } else {
+        awardSummary = '感謝貴隊完成本屆簡報達人擂台賽全程挑戰！';
+      }
+    } else {
+      awardSummary = '恭喜榮獲 特色優選獎【特優】 暨 特色表現獎【簡報之星】殊榮！（範例：該隊尚未儲存決審結果）';
+    }
+
+    const rewardLines = [];
+    const effRank = realFinal ? rankAward : '特優';
+    const effFeature = realFinal ? featureAward : '簡報之星';
+    if (effRank === '特優') {
+      rewardLines.push('• 【特優獎獎勵】：每位參賽學生可獲 3,000 點 e幣及獎狀乙張；指導教師可獲 3,000 點 e幣及行政敘獎。');
+    } else if (effRank === '優等') {
+      rewardLines.push('• 【優等獎獎勵】：每位參賽學生可獲 2,000 點 e幣及獎狀乙張；指導教師可獲 2,000 點 e幣及行政敘獎。');
+    }
+    if (effFeature === '簡報之星') {
+      rewardLines.push('• 【簡報之星獎勵】：每位參賽學生可獲 2,000 點 e幣及獎品乙份；指導教師可獲 2,000 點 e幣。');
+    } else if (effFeature === '學習之星') {
+      rewardLines.push('• 【學習之星獎勵】：每位參賽學生可獲 500 點 e幣；指導教師可獲 500 點 e幣。');
+    }
+    if (effRank === '特優' || effRank === '優等') {
+      rewardLines.push('• ★ 【頒獎典禮暨成果展現邀請】：貴隊榮獲「' + effRank + '」，誠摯邀請貴隊師生於 115年12月20日（日）出席「宜蘭縣科技競賽暨數位親子嘉年華」活動現場受獎及成果展現！');
+    }
+    const rewardSummary = rewardLines.length > 0 ? rewardLines.join('\n') : '• 相關獎勵將依大會活動計畫規定核發。';
+
+    const chineseNums = ['一', '二', '三', '四'];
+    const validComments = realScores.map(s => String(s.comment || '').trim()).filter(Boolean);
+    const commentsSummary = validComments.length > 0
+      ? validComments.map((c, idx) => `• 評審委員${chineseNums[idx] || (idx + 1)} 回饋：\n  ${c}`).join('\n\n')
+      : '• （範例評語）主題探究深入，心智圖架構十分清晰，能結合在地生活經驗提出具體觀點。\n\n• （範例評語）口語表達自然流暢，團隊成員默契極佳，簡報視覺排版相當吸睛。';
+
+    const currentDraftImgId = extractDriveFileId((config.sender_config?.draft_images || {})[activeDraftTab] || '');
 
     const map = {
       '{學年度}': String(t.competition_year || 115),
@@ -339,11 +434,12 @@ window.AdminConfigView = function() {
       '{聯絡人}': primaryContact,
       '{作品連結清單}': linksBlock,
       '{補件異常備註}': t.link_note || '貴隊提交之「簡報檔連結」目前未開啟公開檢視權限，請調整為「知道連結的任何人皆可檢視」。',
-      '{特色優選獎}': '特優（範例）',
-      '{特色表現獎}': '簡報之星（範例）',
-      '{榮獲獎項總覽}': '恭喜榮獲 特色優選獎【特優】 暨 特色表現獎【簡報之星】殊榮！（範例）',
-      '{獎勵與頒獎說明}': '• 【特優獎獎勵】：每位參賽學生可獲 3,000 點 e幣及獎狀乙張；指導教師可獲 3,000 點 e幣及行政敘獎。\n• 【簡報之星獎勵】：每位參賽學生可獲 2,000 點 e幣及獎品乙份；指導教師可獲 2,000 點 e幣。\n• 🎉 【頒獎典禮暨成果展現邀請】：貴隊榮獲「特優」，誠摯邀請貴隊師生於 115年12月20日（日）出席「宜蘭縣科技競賽暨數位親子嘉年華」活動現場受獎及成果展現！',
-      '{評審評語彙整}': '• 評審委員一 回饋：\n  主題探究深入，心智圖架構十分清晰，能結合在地生活經驗提出具體觀點。\n\n• 評審委員二 回饋：\n  口語表達自然流暢，團隊成員默契極佳，簡報視覺排版相當吸睛。\n\n• 評審委員三 回饋：\n  資料引用標示完整，時間掌控精準，展現優秀的資訊素養與自信台風！'
+      '{特色優選獎}': rankAward || '—',
+      '{特色表現獎}': featureAward || '—',
+      '{榮獲獎項總覽}': awardSummary,
+      '{獎勵與頒獎說明}': rewardSummary,
+      '{評審評語彙整}': commentsSummary,
+      '{附圖}': currentDraftImgId ? '[已設定內文附圖：將顯示於此處]' : ''
     };
 
     let out = String(rawText || '');
@@ -413,10 +509,10 @@ window.AdminConfigView = function() {
 
   const commonTags = ['{學年度}', '{參賽組別}', '{學校}', '{隊伍名稱}', '{作品名稱}', '{學生名單}', '{指導老師}', '{主要聯絡人}'];
   const extraTags = activeDraftTab === 'confirm'
-    ? ['{作品連結清單}', '{作品說明}']
+    ? ['{作品連結清單}', '{作品說明}', '{附圖}']
     : activeDraftTab === 'remind'
-    ? ['{補件異常備註}', '{作品連結清單}']
-    : ['{榮獲獎項總覽}', '{獎勵與頒獎說明}', '{評審評語彙整}', '{特色優選獎}', '{特色表現獎}'];
+    ? ['{補件異常備註}', '{作品連結清單}', '{附圖}']
+    : ['{榮獲獎項總覽}', '{獎勵與頒獎說明}', '{評審評語彙整}', '{特色優選獎}', '{特色表現獎}', '{附圖}'];
 
   return (
     <div className="space-y-6 max-w-5xl">
@@ -824,6 +920,128 @@ window.AdminConfigView = function() {
               onChange={(e) => setConfig({ ...config, [subjectKey]: e.target.value })}
               className="w-full p-2.5 border-2 border-gray-300 focus:border-amber-700 rounded-xl font-bold text-sm text-gray-900"
             />
+          </div>
+
+          {/* 本草稿內文附圖設定 (各自獨立) */}
+          <div className="bg-sky-50/70 p-3.5 rounded-xl border border-sky-200 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="font-black text-sky-950 flex items-center">
+                <span className="material-icons text-sky-700 text-base mr-1">image</span>
+                本草稿內文附圖設定（直接嵌在信件內文顯示，三封草稿可各自設定）
+              </label>
+              <span className="text-[11px] text-sky-800 font-bold">
+                可在內文插入 <code className="bg-white px-1 rounded border border-sky-200">{'{附圖}'}</code> 指定位置；未插標籤時自動附於信末
+              </span>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2">
+              <input
+                type="text"
+                value={(config.sender_config?.draft_images || {})[activeDraftTab] || ''}
+                onChange={(e) => {
+                  const cleanId = extractDriveFileId(e.target.value);
+                  setConfig(prev => ({
+                    ...prev,
+                    sender_config: {
+                      ...prev.sender_config,
+                      draft_images: {
+                        ...(prev.sender_config?.draft_images || {}),
+                        [activeDraftTab]: cleanId
+                      }
+                    }
+                  }));
+                }}
+                placeholder="貼上 Google Drive 圖片分享網址或檔案 ID（建議 2MB 以內 JPG / PNG，留空則不附圖）"
+                className="flex-1 p-2 bg-white border border-sky-300 rounded-lg font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={handleOpenImagePicker}
+                className="px-3 py-2 bg-sky-700 hover:bg-sky-800 text-white rounded-lg font-bold flex items-center justify-center cursor-pointer shrink-0"
+              >
+                <span className="material-icons text-sm mr-1">photo_library</span>
+                從雲端資料夾選圖
+              </button>
+              {extractDriveFileId((config.sender_config?.draft_images || {})[activeDraftTab]) && (
+                <>
+                  <a
+                    href={`https://drive.google.com/file/d/${extractDriveFileId((config.sender_config?.draft_images || {})[activeDraftTab])}/view`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 bg-white hover:bg-sky-100 text-sky-900 border border-sky-300 rounded-lg font-bold flex items-center justify-center shrink-0"
+                  >
+                    <span className="material-icons text-sm mr-1">open_in_new</span>
+                    檢視圖片
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setConfig(prev => ({
+                      ...prev,
+                      sender_config: {
+                        ...prev.sender_config,
+                        draft_images: {
+                          ...(prev.sender_config?.draft_images || {}),
+                          [activeDraftTab]: ''
+                        }
+                      }
+                    }))}
+                    className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+                  >
+                    清除
+                  </button>
+                </>
+              )}
+            </div>
+
+            {showImagePicker && (
+              <div className="mt-2 p-3 bg-white border border-sky-200 rounded-lg space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-sky-950">📂 雲端圖片清單（來源：{imagePickerFolderName}）</span>
+                  <button
+                    type="button"
+                    onClick={() => setShowImagePicker(false)}
+                    className="text-gray-500 hover:text-gray-800 font-bold cursor-pointer"
+                  >
+                    ✕ 關閉
+                  </button>
+                </div>
+                {loadingImages ? (
+                  <div className="py-3 text-center text-sky-800 font-bold">讀取雲端圖片中...</div>
+                ) : driveImages.length === 0 ? (
+                  <div className="py-3 text-center text-gray-400">此資料夾內目前無 JPG/PNG 圖片檔（您也可直接貼上 Google Drive 圖片分享網址）</div>
+                ) : (
+                  <div className="max-h-44 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
+                    {driveImages.map(img => (
+                      <div key={img.id} className="px-3 py-2 flex items-center justify-between gap-2 hover:bg-sky-50">
+                        <div className="flex items-center gap-2 truncate">
+                          <span className="material-icons text-sky-600 text-base">image</span>
+                          <span className="font-bold text-gray-800 truncate">{img.name}</span>
+                          <span className="text-[11px] text-gray-400 shrink-0">({img.size_kb} KB)</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfig(prev => ({
+                              ...prev,
+                              sender_config: {
+                                ...prev.sender_config,
+                                draft_images: {
+                                  ...(prev.sender_config?.draft_images || {}),
+                                  [activeDraftTab]: img.id
+                                }
+                              }
+                            }));
+                            setShowImagePicker(false);
+                          }}
+                          className="px-2.5 py-1 bg-sky-700 hover:bg-sky-800 text-white rounded text-[11px] font-bold cursor-pointer shrink-0"
+                        >
+                          選用此圖
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           {/* 快捷插入套印標籤按鈕列 */}

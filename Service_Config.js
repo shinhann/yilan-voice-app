@@ -21,7 +21,12 @@ const DEFAULT_EMAIL_DRAFTS = {
     from_alias: '',
     reply_to: '',
     bcc_self: false,
-    test_email: ''
+    test_email: '',
+    draft_images: {
+      confirm: '',
+      remind: '',
+      result: ''
+    }
   },
   confirm_subject: '【115簡報達人擂台賽】正式參賽與作品收件確認通知 — {學校}【{隊伍名稱}】',
   confirm_body:
@@ -40,7 +45,7 @@ const DEFAULT_EMAIL_DRAFTS = {
 ■ 貴隊提交之各項作品連結（請務必點擊下方連結自我檢核雲端權限是否皆已開啟為「知道連結的任何人皆可檢視」）：
 {作品連結清單}
 
-📅 後續重要時程提醒：
+■ 後續重要時程提醒：
 • 專家評審作業完成後，預計於 115年12月11日（五）公告成績，並以 Email 寄發評審委員指導評語回饋。
 • 榮獲「特優、優等」之團隊，將受邀於 115年12月20日（日）出席「宜蘭縣科技競賽暨數位親子嘉年華」現場受獎及成果展現。
 
@@ -55,13 +60,13 @@ const DEFAULT_EMAIL_DRAFTS = {
 感謝貴隊報名參與「{學年度}學年度 宜蘭縣瘋學習簡報達人擂台賽」（作品名稱：《{作品名稱}》）。
 工作小組於進行賽前形式審查時，發現貴隊提交之作品資料有以下項目需請協助確認或補正：
 
-⚠️ 【審查需補正事項】：
+■ 【審查需補正事項】：
 {補件異常備註}
 
 ■ 貴隊目前登記之作品連結如下（請點擊測試是否已開啟「知道連結者皆可檢視」之公開共用權限）：
 {作品連結清單}
 
-📌 請於形式審查補正期限（115年11月16日 16:00）前完成權限開啟或補件，並回覆本信件或聯繫承辦單位確認，以免影響後續評審給分權益。
+■ 請於形式審查補正期限（115年11月16日 16:00）前完成權限開啟或補件，並回覆本信件或聯繫承辦單位確認，以免影響後續評審給分權益。
 
 宜蘭縣政府教育網路中心 ／ 簡報達人擂台賽工作小組 敬上`,
 
@@ -72,13 +77,13 @@ const DEFAULT_EMAIL_DRAFTS = {
 感謝貴隊熱情參與「{學年度}學年度 宜蘭縣國民中小學瘋學習簡報達人擂台賽」！
 本屆賽事經評審委員專業評選與決審共識會議討論，貴隊作品《{作品名稱}》（組別：{參賽組別}）表現優異，評選結果如下：
 
-🏆 【貴隊榮獲獎項】：
+■ 【貴隊榮獲獎項】：
 {榮獲獎項總覽}
 
-🎁 【獎勵內容與領獎說明】：
+■ 【獎勵內容與領獎說明】：
 {獎勵與頒獎說明}
 
-💬 【評審委員專業指導與回饋】（依匿名方式呈現）：
+■ 【評審委員專業指導與回饋】（依匿名方式呈現）：
 {評審評語彙整}
 
 再次肯定同學們在問題探究、心智圖邏輯思考與簡報表達上的用心投入，也感謝指導老師的辛勤帶領！
@@ -589,7 +594,12 @@ function escapeHtmlStr(str) {
     .replace(/"/g, '&quot;');
 }
 
-function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScores) {
+function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScores, inlineImageId) {
+  const cleanTpl = (s) => String(s || '').replace(/\uFFFD+/g, '');
+  subjectTpl = cleanTpl(subjectTpl);
+  bodyTpl = cleanTpl(bodyTpl);
+  const resolvedImageId = extractDriveFileId(inlineImageId || '');
+
   const yearStr = String(team.competition_year || team.Competition_Year || '115');
   const catStr = String(team.category || team.Category || '【宜蘭在地自然人文特色】國小組');
   const schoolStr = String(team.school || team.School || '');
@@ -629,17 +639,17 @@ function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScor
   // 作品連結清單
   const isCourseGroup = catStr.includes('校訂課程');
   const linkItems = [
-    { label: '📊 簡報檔連結', url: String(team.slides_link || team.Slides_Link || '').trim() },
-    { label: '🧠 Mindomo心智圖連結', url: String(team.mindmap_link || team.MindMap_Link || '').trim() },
-    { label: '🎬 說明影片檔連結', url: String(team.video_link || team.Video_Link || '').trim() },
-    { label: '📄 著作權授權同意書', url: String(team.consent_link || team.Consent_Link || '').trim() }
+    { label: '■ 簡報檔連結', url: String(team.slides_link || team.Slides_Link || '').trim() },
+    { label: '■ Mindomo心智圖連結', url: String(team.mindmap_link || team.MindMap_Link || '').trim() },
+    { label: '■ 說明影片檔連結', url: String(team.video_link || team.Video_Link || '').trim() },
+    { label: '■ 著作權授權同意書', url: String(team.consent_link || team.Consent_Link || '').trim() }
   ];
   if (isCourseGroup) {
-    linkItems.push({ label: '📑 校訂課程計畫 PDF', url: String(team.course_plan_link || team.Course_Plan_Link || '').trim() });
+    linkItems.push({ label: '■ 校訂課程計畫 PDF', url: String(team.course_plan_link || team.Course_Plan_Link || '').trim() });
   }
   const driveUrl = String(team.drive_link || team.Drive_Link || '').trim();
   if (driveUrl) {
-    linkItems.push({ label: '☁️ 備用雲端資料夾', url: driveUrl });
+    linkItems.push({ label: '■ 備用雲端資料夾', url: driveUrl });
   }
 
   const linksText = linkItems.map(item => `• ${item.label}：${item.url || '（尚未提供連結）'}`).join('\n');
@@ -648,7 +658,7 @@ function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScor
       if (item.url) {
         return `<div style="margin:6px 0;"><strong style="color:#4E342E;">${escapeHtmlStr(item.label)}：</strong> <a href="${escapeHtmlStr(item.url)}" target="_blank" style="display:inline-block;padding:4px 12px;background:#5D4037;color:#FFFFFF;text-decoration:none;border-radius:6px;font-size:13px;font-weight:bold;">點此開啟並檢查權限 ↗</a></div>`;
       }
-      return `<div style="margin:6px 0;"><strong style="color:#4E342E;">${escapeHtmlStr(item.label)}：</strong> <span style="color:#B71C1C;font-weight:bold;">⚠️ 尚未提供連結</span></div>`;
+      return `<div style="margin:6px 0;"><strong style="color:#4E342E;">${escapeHtmlStr(item.label)}：</strong> <span style="color:#B71C1C;font-weight:bold;">【注意】尚未提供連結</span></div>`;
     }).join('') +
     `</div>`;
 
@@ -683,7 +693,7 @@ function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScor
     rewardLines.push('• 【學習之星獎勵】：每位參賽學生可獲 500 點 e幣；指導教師可獲 500 點 e幣。');
   }
   if (rankAward === '特優' || rankAward === '優等') {
-    rewardLines.push('• 🎉 【頒獎典禮暨成果展現邀請】：貴隊榮獲「' + rankAward + '」，誠摯邀請貴隊師生於 115年12月20日（日）出席「宜蘭縣科技競賽暨數位親子嘉年華」活動現場受獎及成果展現！');
+    rewardLines.push('• ★ 【頒獎典禮暨成果展現邀請】：貴隊榮獲「' + rankAward + '」，誠摯邀請貴隊師生於 115年12月20日（日）出席「宜蘭縣科技競賽暨數位親子嘉年華」活動現場受獎及成果展現！');
   }
   const rewardSummaryText = rewardLines.length > 0 ? rewardLines.join('\n') : '• 相關獎勵將依大會活動計畫規定核發。';
 
@@ -717,7 +727,10 @@ function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScor
       '{榮獲獎項總覽}': isHtml ? `<div style="margin:8px 0;padding:10px 14px;background:#FFF8E1;border:1px solid #FFCA28;border-radius:8px;color:#4E342E;font-size:15px;font-weight:bold;">${escapeHtmlStr(awardSummaryText)}</div>` : awardSummaryText,
       '{獎勵與頒獎說明}': isHtml ? `<div style="margin:8px 0;padding:10px 14px;background:#F1F8E9;border:1px solid #C5E1A5;border-radius:8px;color:#1B5E20;">${escapeHtmlStr(rewardSummaryText).replace(/\n/g, '<br>')}</div>` : rewardSummaryText,
       '{評審評語彙整}': isHtml ? `<div style="margin:8px 0;padding:12px 14px;background:#FAFAFA;border-left:4px solid #5D4037;color:#212121;">${escapeHtmlStr(commentsText).replace(/\n/g, '<br>')}</div>` : commentsText,
-      '{Team_Name}': isHtml ? escapeHtmlStr(teamNameStr) : teamNameStr
+      '{Team_Name}': isHtml ? escapeHtmlStr(teamNameStr) : teamNameStr,
+      '{附圖}': isHtml
+        ? (resolvedImageId ? '__HTML_INLINE_IMAGE_BLOCK__' : '')
+        : (resolvedImageId ? '[活動附圖]' : '')
     };
 
     Object.keys(map).forEach(token => {
@@ -725,6 +738,10 @@ function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScor
     });
     return out;
   };
+
+  const inlineImageHtml = resolvedImageId
+    ? `<div style="margin:14px 0;text-align:center;"><img src="cid:draftImg" style="max-width:100%;height:auto;border-radius:8px;border:1px solid #E0D4C3;" alt="活動附圖" /></div>`
+    : '';
 
   const renderedSubject = replaceTokens(subjectTpl, false);
   const renderedPlainBody = replaceTokens(bodyTpl, false);
@@ -734,6 +751,16 @@ function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScor
     .map(line => line.trim() === '' ? '<div style="height:10px;"></div>' : `<div style="line-height:1.75;margin-bottom:4px;">${line}</div>`)
     .join('')
     .replace('__HTML_LINKS_BLOCK__', linksHtml);
+
+  if (resolvedImageId) {
+    if (htmlInner.includes('__HTML_INLINE_IMAGE_BLOCK__')) {
+      htmlInner = htmlInner.replace('__HTML_INLINE_IMAGE_BLOCK__', inlineImageHtml);
+    } else {
+      htmlInner += inlineImageHtml;
+    }
+  } else {
+    htmlInner = htmlInner.replace(/__HTML_INLINE_IMAGE_BLOCK__/g, '');
+  }
 
   const renderedHtmlBody = `
     <div style="font-family:'Noto Sans TC','Microsoft JhengHei',sans-serif;max-width:680px;margin:0 auto;background:#FDFBF7;border:2px solid #4E342E;border-radius:12px;overflow:hidden;color:#2D241E;">
@@ -757,7 +784,7 @@ function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScor
   };
 }
 
-function dispatchEmailMessage(recipientCsv, subject, plainBody, htmlBody, senderConfig) {
+function dispatchEmailMessage(recipientCsv, subject, plainBody, htmlBody, senderConfig, inlineImages) {
   const cfg = senderConfig || {};
   const senderName = String(cfg.sender_name || '115學年度宜蘭縣簡報達人擂台賽工作小組').trim();
   const fromAlias = String(cfg.from_alias || '').trim();
@@ -770,6 +797,9 @@ function dispatchEmailMessage(recipientCsv, subject, plainBody, htmlBody, sender
   };
   if (replyTo) mailOptions.replyTo = replyTo;
   if (bccSelf) mailOptions.bcc = replyTo;
+  if (inlineImages && Object.keys(inlineImages).length > 0) {
+    mailOptions.inlineImages = inlineImages;
+  }
 
   // 若有指定公用信箱別名 (Alias)，優先嘗試透過 GmailApp 以別名寄出
   if (fromAlias && typeof GmailApp !== 'undefined') {
@@ -841,17 +871,49 @@ function processSendTestEmail(ss, payload) {
     };
   }
 
-  const sampleFinalResult = {
-    rank_award: '特優',
-    feature_award: '簡報之星'
-  };
-  const sampleScores = [
-    { comment: '主題探究深入，心智圖架構十分清晰，能結合在地生活經驗提出具體觀點。' },
-    { comment: '口語表達自然流暢，團隊成員默契極佳，簡報視覺排版相當吸睛。' },
-    { comment: '資料引用標示完整，時間掌控精準，展現優秀的資訊素養與自信台風！' }
-  ];
+  // 讀取真實獎項 (Final_Results) 與真實評語 (Scores)，若無才退回範例假資料
+  let sampleFinalResult = null;
+  let sampleScores = [];
+  const sampleTid = String(sampleTeam.team_id || sampleTeam.Team_ID || '').trim();
 
-  const rendered = renderTeamEmailContent(subjectTpl, bodyTpl, sampleTeam, sampleFinalResult, sampleScores);
+  if (sampleTid && sampleTid !== 'sample_01') {
+    const finalSheet = ss.getSheetByName('Final_Results');
+    if (finalSheet && finalSheet.getLastRow() > 1) {
+      const fRows = finalSheet.getRange(2, 1, finalSheet.getLastRow() - 1, 9).getValues();
+      const matchedFinal = fRows.find(r => String(r[0]) === reqYear && String(r[3]).trim() === sampleTid);
+      if (matchedFinal) {
+        sampleFinalResult = {
+          rank_award: String(matchedFinal[6] || ''),
+          feature_award: String(matchedFinal[7] || '')
+        };
+      }
+    }
+    const scoresRes = processGetJudgeScores(ss, { year: reqYear });
+    if (scoresRes.status === 'success' && Array.isArray(scoresRes.data)) {
+      sampleScores = scoresRes.data.filter(s => String(s.team_id).trim() === sampleTid);
+    }
+  }
+
+  if (!sampleFinalResult) {
+    sampleFinalResult = {
+      rank_award: '特優',
+      feature_award: '簡報之星'
+    };
+  }
+  if (sampleScores.length === 0) {
+    sampleScores = [
+      { comment: '（範例評語）主題探究深入，心智圖架構十分清晰，能結合在地生活經驗提出具體觀點。' },
+      { comment: '（範例評語）口語表達自然流暢，團隊成員默契極佳，簡報視覺排版相當吸睛。' },
+      { comment: '（範例評語）資料引用標示完整，時間掌控精準，展現優秀的資訊素養與自信台風！' }
+    ];
+  }
+
+  const templateType = String(payload.template_type || 'result').trim();
+  const draftImages = (senderConfig && senderConfig.draft_images) || {};
+  const draftImageId = extractDriveFileId(payload.inline_image_id !== undefined ? payload.inline_image_id : (draftImages[templateType] || ''));
+  const inlineImages = draftImageId ? getInlineImageBlob(draftImageId) : null;
+
+  const rendered = renderTeamEmailContent(subjectTpl, bodyTpl, sampleTeam, sampleFinalResult, sampleScores, inlineImages ? draftImageId : '');
   const testSubject = `[測試信] ${rendered.subject}`;
 
   const sendResult = dispatchEmailMessage(
@@ -859,7 +921,8 @@ function processSendTestEmail(ss, payload) {
     testSubject,
     rendered.plainBody,
     rendered.htmlBody,
-    senderConfig
+    senderConfig,
+    inlineImages
   );
 
   const mailEnv = getMailEnvironmentInfo();
@@ -950,6 +1013,9 @@ function processSendTeamEmails(ss, payload) {
   const sheetIds = lastRow > 1 ? teamSheet.getRange(2, 1, lastRow - 1, 1).getValues().map(r => String(r[0]).trim()) : [];
 
   const nowTimeStr = Utilities.formatDate(new Date(), 'Asia/Taipei', 'MM/dd HH:mm');
+  const draftImages = (senderConfig && senderConfig.draft_images) || {};
+  const draftImageId = extractDriveFileId(draftImages[templateType] || '');
+  const inlineImages = draftImageId ? getInlineImageBlob(draftImageId) : null;
   let sentTeamsCount = 0;
   let sentEmailsCount = 0;
   const skippedTeams = [];
@@ -972,7 +1038,7 @@ function processSendTeamEmails(ss, payload) {
 
     const fResult = finalResultsMap[tid] || null;
     const tScores = allScores.filter(s => String(s.team_id).trim() === tid);
-    const rendered = renderTeamEmailContent(subjectTpl, bodyTpl, team, fResult, tScores);
+    const rendered = renderTeamEmailContent(subjectTpl, bodyTpl, team, fResult, tScores, inlineImages ? draftImageId : '');
 
     try {
       dispatchEmailMessage(
@@ -980,7 +1046,8 @@ function processSendTeamEmails(ss, payload) {
         rendered.subject,
         rendered.plainBody,
         rendered.htmlBody,
-        senderConfig
+        senderConfig,
+        inlineImages
       );
       sentTeamsCount++;
       sentEmailsCount += recipients.length;
@@ -1114,6 +1181,79 @@ function processCreateDriveFolder(ss, payload) {
     return {
       status: 'error',
       message: '建立雲端資料夾失敗：' + err.toString(),
+      data: null
+    };
+  }
+}
+
+/**
+ * 從 Google Drive 檔案網址或純 ID 字串中萃取出檔案 ID
+ */
+function extractDriveFileId(rawInput) {
+  const str = String(rawInput || '').trim();
+  if (!str) return '';
+  const dMatch = str.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (dMatch && dMatch[1]) return dMatch[1];
+  const idMatch = str.match(/[?&]id=([a-zA-Z0-9_-]+)/);
+  if (idMatch && idMatch[1]) return idMatch[1];
+  return str;
+}
+
+/**
+ * 讀取 Google Drive 圖片並轉為 inlineImages 物件 ({ draftImg: Blob })
+ */
+function getInlineImageBlob(fileId) {
+  const id = extractDriveFileId(fileId);
+  if (!id) return null;
+  try {
+    const file = DriveApp.getFileById(id);
+    if (!file) return null;
+    const blob = file.getBlob();
+    if (!blob) return null;
+    return { draftImg: blob };
+  } catch (e) {
+    Logger.log('getInlineImageBlob failed for ' + id + ': ' + e.toString());
+    return null;
+  }
+}
+
+/**
+ * 列出指定資料夾（或我的雲端硬碟根目錄）內的圖片檔案供前端選擇
+ */
+function processGetDriveImages(ss, payload) {
+  try {
+    const folderId = extractDriveFolderId(payload.folder_id || '');
+    const targetFolder = folderId ? DriveApp.getFolderById(folderId) : DriveApp.getRootFolder();
+    const images = [];
+    const iter = targetFolder.getFiles();
+    let count = 0;
+    while (iter.hasNext() && count < 100) {
+      const f = iter.next();
+      const mime = String(f.getMimeType() || '').toLowerCase();
+      if (mime.startsWith('image/')) {
+        images.push({
+          id: f.getId(),
+          name: f.getName(),
+          mime: mime,
+          size_kb: Math.round((f.getSize() || 0) / 1024),
+          url: f.getUrl()
+        });
+        count++;
+      }
+    }
+    images.sort((a, b) => a.name.localeCompare(b.name, 'zh-TW'));
+    return {
+      status: 'success',
+      data: {
+        folder_id: folderId,
+        folder_name: folderId ? targetFolder.getName() : '我的雲端硬碟',
+        images: images
+      }
+    };
+  } catch (err) {
+    return {
+      status: 'error',
+      message: '讀取雲端圖片失敗：' + err.toString(),
       data: null
     };
   }

@@ -177,5 +177,12 @@ window.ApiService = {
       folder_name: folderName,
       parent_id: parentId || ''
     });
+  },
+
+  // 20. 讀取指定資料夾內的圖片清單 (供信件內文附圖選擇)
+  async getDriveImages(folderId) {
+    return this.request('getDriveImages', {
+      folder_id: folderId || ''
+    });
   }
 };

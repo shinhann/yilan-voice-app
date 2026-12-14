@@ -74,6 +74,8 @@ function handleRequest(payload) {
       return processGetDriveFolders(ss, payload);
     case 'createDriveFolder':
       return processCreateDriveFolder(ss, payload);
+    case 'getDriveImages':
+      return processGetDriveImages(ss, payload);
 
     // Judge Management (Service_Judges.js)
     case 'getAllJudges':
