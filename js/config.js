@@ -7,7 +7,7 @@ window.APP_CONFIG = {
   CURRENT_YEAR: 115,
 
   // 2. Google Apps Script 部署網址 (後端 API Endpoint)
-  API_URL: "https://script.google.com/macros/s/AKfycbwLRsiyHMiQzqyk52CBkmnASqJUznH3JWW50rzKNRNAuRGY5Ci8-IQNKxOOnxE99vLq/exec",
+  API_URL: "https://script.google.com/macros/s/AKfycbxAIFCbTIiQGnDPjjyAqIgKA4k_sYrwT400HbJ7-PiJf3frm5894IGFzwY-ljRKUC6z/exec",
 
   // 3. API 通訊 Key
   API_KEY: "TEST_KEY_123",
