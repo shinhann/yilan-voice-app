@@ -10,7 +10,7 @@ window.APP_CONFIG = {
   API_URL: "https://script.google.com/macros/s/AKfycbxAIFCbTIiQGnDPjjyAqIgKA4k_sYrwT400HbJ7-PiJf3frm5894IGFzwY-ljRKUC6z/exec",
 
   // 3. API 通訊 Key
-  API_KEY: "TEST_KEY_123",
+  API_KEY: "YL115_MkhUAmTuRyBsmZTSdW",
 
   // 4. 115學年度 6 大競賽組別全銜 (存於 Teams.Category)
   ALL_CATEGORIES: [
