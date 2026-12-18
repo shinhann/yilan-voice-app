@@ -1,4 +1,4 @@
-/**
+﻿/**
  * 簡報達人評分系統 115學年度 - 郵件與電子證書中心 (js/views/admin-mail.js)
  * 整合：
  * 1. 寄件身分、公用別名與配額監控
@@ -689,7 +689,293 @@ window.AdminMailView = function() {
         </div>
       )}
 
-      {/* ==================== 區塊 1：電子證書範本設定與個人補寄工作台 ==================== */}
+      {/* ==================== 區塊 1：寄件身分與額度設定 ==================== */}
+      <div className="bg-white p-6 rounded-2xl border-2 border-stone-200 shadow-sm space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-stone-200 pb-3">
+          <div>
+            <h2 className="text-lg font-black text-stone-900 flex items-center">
+              <span className="material-icons text-amber-800 mr-1.5">badge</span>
+              1. 寄件身分與公用信箱設定
+            </h2>
+            <p className="text-xs text-gray-600 mt-0.5">設定寄件顯示名稱、公用別名、回覆信箱與測試收件人（同時供通知郵件與電子證書使用）</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="px-3 py-1.5 bg-amber-50 border border-amber-300 rounded-lg font-bold text-amber-900">寄件帳號：{config.mail_env?.active_account_email || "GAS 授權帳號"}</span>
+            <span className="px-3 py-1.5 bg-emerald-50 border border-emerald-300 rounded-lg font-black text-emerald-800">今日剩餘額度：{config.mail_env?.remaining_quota ?? "讀取中"} 封</span>
+            <button type="button" onClick={handleSaveMailAndCertSettings} disabled={saving} className="px-4 py-2 bg-amber-900 hover:bg-amber-950 text-white rounded-xl font-black text-xs shadow flex items-center cursor-pointer shrink-0">
+              <span className="material-icons text-sm mr-1">save</span>{saving ? "儲存中..." : "儲存全部郵件與證書設定"}
+            </button>
+          </div>
+        </div>
+        {/* 寄件人與公用信箱設定 */}
+        <div className="bg-amber-50/50 p-4 rounded-xl border border-amber-200 space-y-3 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div>
+              <label className="block font-bold text-gray-700 mb-1">寄件單位顯示名稱</label>
+              <input
+                type="text"
+                value={config.sender_config?.sender_name || ''}
+                onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, sender_name: e.target.value } })}
+                className="w-full p-2 border rounded-lg bg-white font-bold"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-gray-700 mb-1">公用信箱寄件別名 (Alias)</label>
+              {aliases.length > 0 ? (
+                <select
+                  value={config.sender_config?.from_alias || ''}
+                  onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, from_alias: e.target.value } })}
+                  className="w-full p-2 border rounded-lg bg-white font-bold"
+                >
+                  <option value="">（使用預設帳號寄出）</option>
+                  {aliases.map(al => <option key={al} value={al}>{al}</option>)}
+                </select>
+              ) : (
+                <input
+                  type="email"
+                  value={config.sender_config?.from_alias || ''}
+                  onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, from_alias: e.target.value } })}
+                  placeholder="留空則使用目前授權帳號"
+                  className="w-full p-2 border rounded-lg bg-white"
+                />
+              )}
+            </div>
+            <div>
+              <label className="block font-bold text-gray-700 mb-1">回覆信箱 (Reply-To)</label>
+              <input
+                type="email"
+                value={config.sender_config?.reply_to || ''}
+                onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, reply_to: e.target.value } })}
+                placeholder="承辦人或團隊公用信箱"
+                className="w-full p-2 border rounded-lg bg-white"
+              />
+            </div>
+            <div>
+              <label className="block font-bold text-gray-700 mb-1">測試收件人信箱</label>
+              <input
+                type="email"
+                value={config.sender_config?.test_email || ''}
+                onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, test_email: e.target.value } })}
+                placeholder="輸入您的 Email 收測試信/證書"
+                className="w-full p-2 border-2 border-amber-400 rounded-lg bg-white font-bold"
+              />
+            </div>
+          </div>
+          <label className="flex items-center space-x-2 cursor-pointer text-gray-700 font-semibold">
+            <input
+              type="checkbox"
+              checked={!!config.sender_config?.bcc_self}
+              onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, bcc_self: e.target.checked } })}
+              className="w-4 h-4 accent-amber-900"
+            />
+            <span>發送通知信時，自動密件副本 (BCC) 一份至上方「回覆信箱」留存備查</span>
+          </label>
+        </div>
+      </div>
+
+      {/* ==================== 區塊 2：通知郵件（三階段草稿、內文附圖與測試信） ==================== */}
+      <div className="bg-white p-6 rounded-2xl border-2 border-amber-200 shadow-sm space-y-5">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-amber-200 pb-3">
+          <div>
+            <h2 className="text-lg font-black text-amber-950 flex items-center">
+              <span className="material-icons text-amber-800 mr-1.5">mark_email_read</span>
+              2. 通知郵件 — 三階段信件草稿、內文附圖與測試信（Year_Config H ～ M 欄）
+            </h2>
+            <p className="text-xs text-gray-600 mt-0.5">支援三封草稿獨立內文附圖、真實資料套印預覽與測試信發送</p>
+          </div>
+        </div>
+        {/* 3 個草稿頁籤 */}
+        <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
+          {[
+            { id: 'confirm', label: '📄 1. 正式參賽確認通知 (H、I 欄)', activeCls: 'bg-emerald-800 text-white border-emerald-950' },
+            { id: 'remind', label: '■ 2. 形式審查補件／權限提醒 (J、K 欄)', activeCls: 'bg-amber-700 text-white border-amber-900' },
+            { id: 'result', label: '★ 3. 成績公布與評審評語通知 (L、M 欄)', activeCls: 'bg-indigo-800 text-white border-indigo-950' }
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveDraftTab(tab.id)}
+              className={`px-4 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
+                activeDraftTab === tab.id ? `${tab.activeCls} shadow-xs` : 'bg-gray-50 text-gray-700 border-gray-300 hover:bg-gray-100'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="text-xs">
+          <label className="block font-black text-gray-800 mb-1">信件主旨草稿 ({activeDraftLabel})</label>
+          <input
+            type="text"
+            value={config[subjectKey] || ''}
+            onChange={(e) => setConfig({ ...config, [subjectKey]: e.target.value })}
+            className="w-full p-2.5 border-2 border-gray-300 rounded-xl font-bold text-sm text-gray-900"
+          />
+        </div>
+
+        {/* 本草稿內文附圖設定 */}
+        <div className="bg-sky-50/70 p-3.5 rounded-xl border border-sky-200 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="font-black text-sky-950 flex items-center">
+              <span className="material-icons text-sky-700 text-base mr-1">image</span>
+              本草稿內文附圖設定（直接嵌在信件內文顯示，三封草稿可各自設定）
+            </label>
+            <span className="text-[11px] text-sky-800 font-bold">
+              可插入 <code>{'{附圖}'}</code> 指定位置；未插標籤時自動附於信末
+            </span>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={(config.sender_config?.draft_images || {})[activeDraftTab] || ''}
+              onChange={(e) => {
+                const cleanId = extractDriveFileId(e.target.value);
+                setConfig(prev => ({
+                  ...prev,
+                  sender_config: {
+                    ...prev.sender_config,
+                    draft_images: { ...(prev.sender_config?.draft_images || {}), [activeDraftTab]: cleanId }
+                  }
+                }));
+              }}
+              placeholder="貼上 Google Drive 圖片分享網址或檔案 ID（建議 2MB 以內 JPG/PNG）"
+              className="flex-1 p-2 bg-white border border-sky-300 rounded-lg font-mono text-xs"
+            />
+            <button
+              type="button"
+              onClick={handleOpenImagePicker}
+              className="px-3 py-2 bg-sky-700 hover:bg-sky-800 text-white rounded-lg font-bold flex items-center justify-center cursor-pointer shrink-0"
+            >
+              <span className="material-icons text-sm mr-1">photo_library</span>從雲端資料夾選圖
+            </button>
+            {extractDriveFileId((config.sender_config?.draft_images || {})[activeDraftTab]) && (
+              <button
+                type="button"
+                onClick={() => setConfig(prev => ({
+                  ...prev,
+                  sender_config: {
+                    ...prev.sender_config,
+                    draft_images: { ...(prev.sender_config?.draft_images || {}), [activeDraftTab]: '' }
+                  }
+                }))}
+                className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
+              >
+                清除
+              </button>
+            )}
+          </div>
+          {showImagePicker && (
+            <div className="mt-2 p-3 bg-white border border-sky-200 rounded-lg space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-sky-950">📂 雲端圖片清單（{imagePickerFolderName}）</span>
+                <button type="button" onClick={() => setShowImagePicker(false)} className="text-gray-500 font-bold cursor-pointer">✕ 關閉</button>
+              </div>
+              {loadingImages ? (
+                <div className="py-2 text-center text-sky-800 font-bold">讀取雲端圖片中...</div>
+              ) : driveImages.length === 0 ? (
+                <div className="py-2 text-center text-gray-400">此資料夾內目前無 JPG/PNG 圖片檔</div>
+              ) : (
+                <div className="max-h-40 overflow-y-auto divide-y divide-gray-100 border rounded-lg">
+                  {driveImages.map(img => (
+                    <div key={img.id} className="px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-sky-50">
+                      <span className="font-bold text-gray-800 truncate">{img.name} ({img.size_kb} KB)</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setConfig(prev => ({
+                            ...prev,
+                            sender_config: {
+                              ...prev.sender_config,
+                              draft_images: { ...(prev.sender_config?.draft_images || {}), [activeDraftTab]: img.id }
+                            }
+                          }));
+                          setShowImagePicker(false);
+                        }}
+                        className="px-2.5 py-1 bg-sky-700 text-white rounded text-[11px] font-bold cursor-pointer shrink-0"
+                      >
+                        選用此圖
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 套印變數按鈕 */}
+        <div className="bg-gray-50 p-3 rounded-xl border border-gray-200 space-y-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-bold text-gray-600 mr-1">基本變數：</span>
+            {commonTags.map(tag => (
+              <button key={tag} type="button" onClick={() => handleInsertVariable(tag)} className="px-2 py-1 bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 rounded-md font-mono font-bold text-[11px] cursor-pointer">
+                +{tag}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-bold text-indigo-800 mr-1">智慧區塊：</span>
+            {extraTags.map(tag => (
+              <button key={tag} type="button" onClick={() => handleInsertVariable(tag)} className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 rounded-md font-mono font-black text-[11px] cursor-pointer">
+                +{tag}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="text-xs">
+          <div className="flex justify-between items-center mb-1">
+            <label className="font-black text-gray-800">信件內文草稿 (Body)</label>
+            <button type="button" onClick={handleResetActiveTemplate} className="text-amber-800 hover:underline font-bold cursor-pointer">
+              ↺ 還原為無亂碼預設範本
+            </button>
+          </div>
+          <textarea
+            rows={11}
+            value={config[bodyKey] || ''}
+            onChange={(e) => setConfig({ ...config, [bodyKey]: e.target.value })}
+            className="w-full p-3 border-2 border-gray-300 rounded-xl text-sm font-mono leading-relaxed"
+          />
+        </div>
+
+        {/* 測試樣本隊伍 + 預覽 + 寄送測試信 */}
+        <div className="bg-stone-100 p-4 rounded-xl border border-stone-300 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-black text-gray-800">套印測試樣本隊伍：</span>
+            <select
+              value={sampleTeamId}
+              onChange={(e) => setSampleTeamId(e.target.value)}
+              className="p-2 border border-stone-400 rounded-lg bg-white font-bold max-w-xs"
+            >
+              {teams.length === 0 ? <option value="">（無真實隊伍，使用內建範例）</option> : teams.map(t => (
+                <option key={t.team_id || t.Team_ID} value={t.team_id || t.Team_ID}>
+                  {t.school}【{t.team_name || t.group_name || ''}】— {t.work_title}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowPreviewModal(true)}
+              className="px-4 py-2.5 bg-white hover:bg-stone-200 text-stone-900 border-2 border-stone-400 rounded-xl font-black flex items-center cursor-pointer"
+            >
+              <span className="material-icons text-sm mr-1">visibility</span>螢幕即時預覽
+            </button>
+            <button
+              type="button"
+              onClick={handleSendTestEmail}
+              disabled={sendingTest}
+              className="px-4 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl font-black flex items-center cursor-pointer"
+            >
+              <span className="material-icons text-sm mr-1">send</span>
+              {sendingTest ? '寄送測試信中...' : '📤 寄送測試信給我'}
+            </button>
+          </div>
+        </div>
+      </div>
+      {/* ==================== 區塊 3：電子證書設定與個人補寄工作台 ==================== */}
       <div className="bg-white p-6 rounded-2xl border-2 border-emerald-200 shadow-sm space-y-5">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-emerald-200 pb-3">
           <div>
@@ -992,285 +1278,6 @@ window.AdminMailView = function() {
               ))}
             </div>
           )}
-        </div>
-      </div>
-
-      {/* ==================== 區塊 2：寄件身分、三階段郵件草稿與內文附圖 ==================== */}
-      <div className="bg-white p-6 rounded-2xl border-2 border-amber-200 shadow-sm space-y-5">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-amber-200 pb-3">
-          <div>
-            <h2 className="text-lg font-black text-amber-950 flex items-center">
-              <span className="material-icons text-amber-800 mr-1.5">mark_email_read</span>
-              寄件身分、三階段信件草稿與測試信中心（Year_Config G ～ M 欄）
-            </h2>
-            <p className="text-xs text-gray-600 mt-0.5">
-              支援公用信箱別名寄送、三封草稿獨立內文附圖、真實資料套印預覽與測試信發送
-            </p>
-          </div>
-          <div className="flex items-center gap-2 text-xs">
-            <span className="px-3 py-1.5 bg-amber-50 border border-amber-300 rounded-lg font-bold text-amber-900">
-              寄件帳號：{config.mail_env?.active_account_email || 'GAS 授權帳號'}
-            </span>
-            <span className="px-3 py-1.5 bg-emerald-50 border border-emerald-300 rounded-lg font-black text-emerald-800">
-              今日剩餘額度：{config.mail_env?.remaining_quota ?? '讀取中'} 封
-            </span>
-          </div>
-        </div>
-
-        {/* 寄件人與公用信箱設定 */}
-        <div className="bg-amber-50/50 p-4 rounded-xl border border-amber-200 space-y-3 text-xs">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-            <div>
-              <label className="block font-bold text-gray-700 mb-1">寄件單位顯示名稱</label>
-              <input
-                type="text"
-                value={config.sender_config?.sender_name || ''}
-                onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, sender_name: e.target.value } })}
-                className="w-full p-2 border rounded-lg bg-white font-bold"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-gray-700 mb-1">公用信箱寄件別名 (Alias)</label>
-              {aliases.length > 0 ? (
-                <select
-                  value={config.sender_config?.from_alias || ''}
-                  onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, from_alias: e.target.value } })}
-                  className="w-full p-2 border rounded-lg bg-white font-bold"
-                >
-                  <option value="">（使用預設帳號寄出）</option>
-                  {aliases.map(al => <option key={al} value={al}>{al}</option>)}
-                </select>
-              ) : (
-                <input
-                  type="email"
-                  value={config.sender_config?.from_alias || ''}
-                  onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, from_alias: e.target.value } })}
-                  placeholder="留空則使用目前授權帳號"
-                  className="w-full p-2 border rounded-lg bg-white"
-                />
-              )}
-            </div>
-            <div>
-              <label className="block font-bold text-gray-700 mb-1">回覆信箱 (Reply-To)</label>
-              <input
-                type="email"
-                value={config.sender_config?.reply_to || ''}
-                onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, reply_to: e.target.value } })}
-                placeholder="承辦人或團隊公用信箱"
-                className="w-full p-2 border rounded-lg bg-white"
-              />
-            </div>
-            <div>
-              <label className="block font-bold text-gray-700 mb-1">測試收件人信箱</label>
-              <input
-                type="email"
-                value={config.sender_config?.test_email || ''}
-                onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, test_email: e.target.value } })}
-                placeholder="輸入您的 Email 收測試信/證書"
-                className="w-full p-2 border-2 border-amber-400 rounded-lg bg-white font-bold"
-              />
-            </div>
-          </div>
-          <label className="flex items-center space-x-2 cursor-pointer text-gray-700 font-semibold">
-            <input
-              type="checkbox"
-              checked={!!config.sender_config?.bcc_self}
-              onChange={(e) => setConfig({ ...config, sender_config: { ...config.sender_config, bcc_self: e.target.checked } })}
-              className="w-4 h-4 accent-amber-900"
-            />
-            <span>發送通知信時，自動密件副本 (BCC) 一份至上方「回覆信箱」留存備查</span>
-          </label>
-        </div>
-
-        {/* 3 個草稿頁籤 */}
-        <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
-          {[
-            { id: 'confirm', label: '📄 1. 正式參賽確認通知 (H、I 欄)', activeCls: 'bg-emerald-800 text-white border-emerald-950' },
-            { id: 'remind', label: '■ 2. 形式審查補件／權限提醒 (J、K 欄)', activeCls: 'bg-amber-700 text-white border-amber-900' },
-            { id: 'result', label: '★ 3. 成績公布與評審評語通知 (L、M 欄)', activeCls: 'bg-indigo-800 text-white border-indigo-950' }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveDraftTab(tab.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-black border transition cursor-pointer ${
-                activeDraftTab === tab.id ? `${tab.activeCls} shadow-xs` : 'bg-gray-50 text-gray-700 border-gray-300 hover:bg-gray-100'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        <div className="text-xs">
-          <label className="block font-black text-gray-800 mb-1">信件主旨草稿 ({activeDraftLabel})</label>
-          <input
-            type="text"
-            value={config[subjectKey] || ''}
-            onChange={(e) => setConfig({ ...config, [subjectKey]: e.target.value })}
-            className="w-full p-2.5 border-2 border-gray-300 rounded-xl font-bold text-sm text-gray-900"
-          />
-        </div>
-
-        {/* 本草稿內文附圖設定 */}
-        <div className="bg-sky-50/70 p-3.5 rounded-xl border border-sky-200 space-y-2 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="font-black text-sky-950 flex items-center">
-              <span className="material-icons text-sky-700 text-base mr-1">image</span>
-              本草稿內文附圖設定（直接嵌在信件內文顯示，三封草稿可各自設定）
-            </label>
-            <span className="text-[11px] text-sky-800 font-bold">
-              可插入 <code>{'{附圖}'}</code> 指定位置；未插標籤時自動附於信末
-            </span>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            <input
-              type="text"
-              value={(config.sender_config?.draft_images || {})[activeDraftTab] || ''}
-              onChange={(e) => {
-                const cleanId = extractDriveFileId(e.target.value);
-                setConfig(prev => ({
-                  ...prev,
-                  sender_config: {
-                    ...prev.sender_config,
-                    draft_images: { ...(prev.sender_config?.draft_images || {}), [activeDraftTab]: cleanId }
-                  }
-                }));
-              }}
-              placeholder="貼上 Google Drive 圖片分享網址或檔案 ID（建議 2MB 以內 JPG/PNG）"
-              className="flex-1 p-2 bg-white border border-sky-300 rounded-lg font-mono text-xs"
-            />
-            <button
-              type="button"
-              onClick={handleOpenImagePicker}
-              className="px-3 py-2 bg-sky-700 hover:bg-sky-800 text-white rounded-lg font-bold flex items-center justify-center cursor-pointer shrink-0"
-            >
-              <span className="material-icons text-sm mr-1">photo_library</span>從雲端資料夾選圖
-            </button>
-            {extractDriveFileId((config.sender_config?.draft_images || {})[activeDraftTab]) && (
-              <button
-                type="button"
-                onClick={() => setConfig(prev => ({
-                  ...prev,
-                  sender_config: {
-                    ...prev.sender_config,
-                    draft_images: { ...(prev.sender_config?.draft_images || {}), [activeDraftTab]: '' }
-                  }
-                }))}
-                className="px-2.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg font-bold cursor-pointer shrink-0"
-              >
-                清除
-              </button>
-            )}
-          </div>
-          {showImagePicker && (
-            <div className="mt-2 p-3 bg-white border border-sky-200 rounded-lg space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sky-950">📂 雲端圖片清單（{imagePickerFolderName}）</span>
-                <button type="button" onClick={() => setShowImagePicker(false)} className="text-gray-500 font-bold cursor-pointer">✕ 關閉</button>
-              </div>
-              {loadingImages ? (
-                <div className="py-2 text-center text-sky-800 font-bold">讀取雲端圖片中...</div>
-              ) : driveImages.length === 0 ? (
-                <div className="py-2 text-center text-gray-400">此資料夾內目前無 JPG/PNG 圖片檔</div>
-              ) : (
-                <div className="max-h-40 overflow-y-auto divide-y divide-gray-100 border rounded-lg">
-                  {driveImages.map(img => (
-                    <div key={img.id} className="px-3 py-1.5 flex items-center justify-between gap-2 hover:bg-sky-50">
-                      <span className="font-bold text-gray-800 truncate">{img.name} ({img.size_kb} KB)</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfig(prev => ({
-                            ...prev,
-                            sender_config: {
-                              ...prev.sender_config,
-                              draft_images: { ...(prev.sender_config?.draft_images || {}), [activeDraftTab]: img.id }
-                            }
-                          }));
-                          setShowImagePicker(false);
-                        }}
-                        className="px-2.5 py-1 bg-sky-700 text-white rounded text-[11px] font-bold cursor-pointer shrink-0"
-                      >
-                        選用此圖
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 套印變數按鈕 */}
-        <div className="bg-gray-50 p-3 rounded-xl border border-gray-200 space-y-2 text-xs">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-bold text-gray-600 mr-1">基本變數：</span>
-            {commonTags.map(tag => (
-              <button key={tag} type="button" onClick={() => handleInsertVariable(tag)} className="px-2 py-1 bg-white hover:bg-amber-100 text-amber-950 border border-amber-300 rounded-md font-mono font-bold text-[11px] cursor-pointer">
-                +{tag}
-              </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-bold text-indigo-800 mr-1">智慧區塊：</span>
-            {extraTags.map(tag => (
-              <button key={tag} type="button" onClick={() => handleInsertVariable(tag)} className="px-2.5 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-300 rounded-md font-mono font-black text-[11px] cursor-pointer">
-                +{tag}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="text-xs">
-          <div className="flex justify-between items-center mb-1">
-            <label className="font-black text-gray-800">信件內文草稿 (Body)</label>
-            <button type="button" onClick={handleResetActiveTemplate} className="text-amber-800 hover:underline font-bold cursor-pointer">
-              ↺ 還原為無亂碼預設範本
-            </button>
-          </div>
-          <textarea
-            rows={11}
-            value={config[bodyKey] || ''}
-            onChange={(e) => setConfig({ ...config, [bodyKey]: e.target.value })}
-            className="w-full p-3 border-2 border-gray-300 rounded-xl text-sm font-mono leading-relaxed"
-          />
-        </div>
-
-        {/* 測試樣本隊伍 + 預覽 + 寄送測試信 */}
-        <div className="bg-stone-100 p-4 rounded-xl border border-stone-300 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-black text-gray-800">套印測試樣本隊伍：</span>
-            <select
-              value={sampleTeamId}
-              onChange={(e) => setSampleTeamId(e.target.value)}
-              className="p-2 border border-stone-400 rounded-lg bg-white font-bold max-w-xs"
-            >
-              {teams.length === 0 ? <option value="">（無真實隊伍，使用內建範例）</option> : teams.map(t => (
-                <option key={t.team_id || t.Team_ID} value={t.team_id || t.Team_ID}>
-                  {t.school}【{t.team_name || t.group_name || ''}】— {t.work_title}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowPreviewModal(true)}
-              className="px-4 py-2.5 bg-white hover:bg-stone-200 text-stone-900 border-2 border-stone-400 rounded-xl font-black flex items-center cursor-pointer"
-            >
-              <span className="material-icons text-sm mr-1">visibility</span>螢幕即時預覽
-            </button>
-            <button
-              type="button"
-              onClick={handleSendTestEmail}
-              disabled={sendingTest}
-              className="px-4 py-2.5 bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl font-black flex items-center cursor-pointer"
-            >
-              <span className="material-icons text-sm mr-1">send</span>
-              {sendingTest ? '寄送測試信中...' : '📤 寄送測試信給我'}
-            </button>
-          </div>
         </div>
       </div>
 
