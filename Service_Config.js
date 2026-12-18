@@ -1303,6 +1303,22 @@ function processGetDriveImages(ss, payload) {
 }
 
 /**
+ * 將組別簡稱轉換為證書專用正式全銜 (格式 A：無空格)
+ */
+function getFullCategoryTitleForCert(shortCat) {
+  const key = String(shortCat || '').trim();
+  const map = {
+    '宜蘭在地國中組': '宜蘭在地自然人文特色國中組',
+    '宜蘭在地國小組': '宜蘭在地自然人文特色國小組',
+    '環境永續國中組': '環境永續×SDGs及生活裡的永續國中組',
+    '環境永續國小組': '環境永續×SDGs及生活裡的永續國小組',
+    '校訂課程國中組': '學校校訂課程國中組',
+    '校訂課程國小組': '學校校訂課程國小組'
+  };
+  return map[key] || key;
+}
+
+/**
  * 透過 Google 簡報 (Slides) 範本套印並轉存為個人專屬 PDF Blob
  * 支援標籤：{{學年度}} {{參賽組別}} {{隊伍名稱}} {{隊名}} {{學校}} {{班級}} {{姓名}} {{學生姓名}} {{指導老師姓名}} {{作品名稱}} {{獎項}} {{證書編號}}
  */
@@ -1324,7 +1340,7 @@ function generateCertificatePdfBlob(ss, year, templateIdOrUrl, certData, savePdf
     const pres = SlidesApp.openById(copyId);
     const replacements = {
       '{{學年度}}': String(year || '115'),
-      '{{參賽組別}}': String(certData.category || ''),
+      '{{參賽組別}}': getFullCategoryTitleForCert(certData.category),
       '{{隊伍名稱}}': String(certData.team_name || ''),
       '{{隊名}}': String(certData.team_name || ''),
       '{{學校}}': String(certData.school || ''),
