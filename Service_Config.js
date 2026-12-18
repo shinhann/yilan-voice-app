@@ -1303,6 +1303,16 @@ function processGetDriveImages(ss, payload) {
 }
 
 /**
+ * 系統管理員一次性授權 Google Slides 簡報讀寫權限 (供電子證書套印轉 PDF 使用)
+ */
+function authorizeGoogleSlides() {
+  const pres = SlidesApp.create('_TEMP_AUTH_CHECK_');
+  const id = pres.getId();
+  Logger.log('✅ Google Slides 權限已成功授權！');
+  DriveApp.getFileById(id).setTrashed(true);
+}
+
+/**
  * 將組別簡稱轉換為證書專用正式全銜 (格式 A：無空格)
  */
 function getFullCategoryTitleForCert(shortCat) {
