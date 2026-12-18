@@ -63,6 +63,7 @@ window.App = function() {
             { id: 'teams', icon: 'groups', label: '參賽隊伍管理' },
             { id: 'judges', icon: 'badge', label: '評審名單與密碼' },
             { id: 'config', icon: 'settings', label: '系統與比賽設定' },
+            { id: 'mail', icon: 'mark_email_read', label: '郵件與電子證書中心' },
             { id: 'results', icon: 'assessment', label: '共識會議與成績總表' },
             { id: 'reports', icon: 'print', label: '列印成績總表' },
             { id: 'health', icon: 'health_and_safety', label: '系統維運/檢測' }
@@ -94,6 +95,7 @@ window.App = function() {
         {adminTab === 'teams' && <window.AdminTeamsView />}
         {adminTab === 'judges' && <window.AdminJudgesView />}
         {adminTab === 'config' && <window.AdminConfigView />}
+        {adminTab === 'mail' && <window.AdminMailView />}
         {adminTab === 'results' && <window.AdminResultsView />}
         {adminTab === 'reports' && <window.AdminReportsView />}
         {adminTab === 'health' && <window.AdminHealthView />}

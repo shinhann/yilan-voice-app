@@ -71,6 +71,7 @@ window.AdminResultsView = function() {
   const [showResultMailModal, setShowResultMailModal] = useState(false);
   const [sendingResultMail, setSendingResultMail] = useState(false);
   const [onlyUnsentResultMail, setOnlyUnsentResultMail] = useState(true);
+  const [includeCertsInResultMail, setIncludeCertsInResultMail] = useState(false);
 
   // 格式化當前列印時間點 (中華民國年、月、日、時、分)
   const getFormattedPrintTime = () => {
@@ -1343,7 +1344,7 @@ window.AdminResultsView = function() {
               </button>
             </div>
 
-            <div className="bg-indigo-50 p-3.5 rounded-xl border border-indigo-200 space-y-1.5">
+            <div className="bg-indigo-50 p-3.5 rounded-xl border border-indigo-200 space-y-2">
               <label className="flex items-center space-x-2 cursor-pointer font-black text-indigo-950">
                 <input
                   type="checkbox"
@@ -1356,6 +1357,16 @@ window.AdminResultsView = function() {
               <p className="text-[11px] text-gray-600 pl-6">
                 系統會檢查試算表 Teams 之 AA 欄 (Memo) 是否已有 `[成績通知:...]` 紀錄；取消勾選則會對本組全數隊伍重新發送。
               </p>
+
+              <label className="flex items-center space-x-2 cursor-pointer font-black text-emerald-900 pt-1 border-t border-indigo-200">
+                <input
+                  type="checkbox"
+                  checked={includeCertsInResultMail}
+                  onChange={(e) => setIncludeCertsInResultMail(e.target.checked)}
+                  className="w-4 h-4 accent-emerald-700"
+                />
+                <span>同步為「簡報之星／學習之星」師生附上個人專屬電子證書 PDF（需先於【郵件與電子證書中心】設定簡報範本）</span>
+              </label>
             </div>
 
             {(() => {
@@ -1372,6 +1383,33 @@ window.AdminResultsView = function() {
                   return;
                 }
                 setSendingResultMail(true);
+                if (includeCertsInResultMail) {
+                  // 分批處理 (每批 2 隊，同時發成績信＋個人電子證書 PDF)
+                  let totalCerts = 0;
+                  let totalEmails = 0;
+                  const errs = [];
+                  for (let i = 0; i < targetList.length; i += 2) {
+                    const slice = targetList.slice(i, i + 2);
+                    const res = await window.ApiService.sendCertificates({
+                      year: window.APP_CONFIG.CURRENT_YEAR,
+                      team_ids: slice.map(it => it.team_id),
+                      include_result_mail: true,
+                      merge_teacher_emails: false
+                    });
+                    if (res.status === 'success' && res.data) {
+                      totalCerts += (res.data.generated_certs_count || 0);
+                      totalEmails += (res.data.sent_emails_count || 0);
+                    } else {
+                      errs.push(res.message || '批次發送失敗');
+                    }
+                  }
+                  setSendingResultMail(false);
+                  alert(`✅ 成績與電子證書同步寄送完成！共產生 ${totalCerts} 份 PDF 證書、寄出 ${totalEmails} 封信件。${errs.length > 0 ? '\n⚠️ 注意：' + errs.join('; ') : ''}`);
+                  setShowResultMailModal(false);
+                  loadAllData();
+                  return;
+                }
+
                 const res = await window.ApiService.sendTeamEmails({
                   year: window.APP_CONFIG.CURRENT_YEAR,
                   template_type: 'result',

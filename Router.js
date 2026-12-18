@@ -76,6 +76,10 @@ function handleRequest(payload) {
       return processCreateDriveFolder(ss, payload);
     case 'getDriveImages':
       return processGetDriveImages(ss, payload);
+    case 'testCertificate':
+      return processTestCertificate(ss, payload);
+    case 'sendCertificates':
+      return processSendCertificates(ss, payload);
 
     // Judge Management (Service_Judges.js)
     case 'getAllJudges':

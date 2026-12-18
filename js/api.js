@@ -184,5 +184,15 @@ window.ApiService = {
     return this.request('getDriveImages', {
       folder_id: folderId || ''
     });
+  },
+
+  // 21. 測試產生 1 張電子證書 PDF 並寄送至測試信箱
+  async testCertificate(payloadData) {
+    return this.request('testCertificate', payloadData);
+  },
+
+  // 22. 批次或單人產生並寄送個人電子證書 PDF
+  async sendCertificates(payloadData) {
+    return this.request('sendCertificates', payloadData);
   }
 };

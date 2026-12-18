@@ -26,6 +26,14 @@ const DEFAULT_EMAIL_DRAFTS = {
       confirm: '',
       remind: '',
       result: ''
+    },
+    cert_templates: {
+      student_pres_star: '',
+      student_learn_star: '',
+      teacher_pres_star: '',
+      teacher_learn_star: '',
+      save_pdf_to_drive: false,
+      merge_teacher_emails: false
     }
   },
   confirm_subject: '【115簡報達人擂台賽】正式參賽與作品收件確認通知 — {學校}【{隊伍名稱}】',
@@ -244,29 +252,61 @@ function processGetSystemConfig(ss, payload) {
 
 function processSaveSystemConfig(ss, payload) {
   const current_year = String(payload.current_year || payload.Competition_Year || 115);
-  const is_registration_open = payload.is_registration_open !== undefined ? payload.is_registration_open : (payload.Is_Active ?? true);
-  const rubric_link = payload.rubric_link || payload.Rubric_Link || '';
-  const rules_link = payload.rules_link || payload.Rules_Link || '';
-  const is_judging_open = payload.is_judging_open !== undefined ? payload.is_judging_open : !(payload.System_Lock);
-  const system_lock = !is_judging_open;
-  const categories = payload.categories || payload.Category_Group_Map;
-
-  const senderObj = payload.sender_config || DEFAULT_EMAIL_DRAFTS.sender_config;
-  const senderJson = typeof senderObj === 'string' ? senderObj : JSON.stringify(senderObj);
-
-  const confirm_subject = payload.email_confirm_subject ?? payload.email_subject ?? DEFAULT_EMAIL_DRAFTS.confirm_subject;
-  const confirm_body = payload.email_confirm_body ?? payload.email_body ?? DEFAULT_EMAIL_DRAFTS.confirm_body;
-  const remind_subject = payload.email_remind_subject ?? DEFAULT_EMAIL_DRAFTS.remind_subject;
-  const remind_body = payload.email_remind_body ?? DEFAULT_EMAIL_DRAFTS.remind_body;
-  const result_subject = payload.email_result_subject ?? DEFAULT_EMAIL_DRAFTS.result_subject;
-  const result_body = payload.email_result_body ?? DEFAULT_EMAIL_DRAFTS.result_body;
-  const export_folder_id = extractDriveFolderId(payload.export_folder_id ?? payload.Export_Folder_ID ?? '');
 
   let yearSheet = ss.getSheetByName('Year_Config');
   if (!yearSheet) {
     yearSheet = ss.insertSheet('Year_Config');
   }
   ensureYearConfigColumns(yearSheet);
+
+  // 讀取既有設定作為基底，避免「系統設定」與「郵件證書中心」局部存檔時互相覆蓋
+  const existingRes = processGetSystemConfig(ss, { year: current_year });
+  const existing = (existingRes && existingRes.data) ? existingRes.data : {};
+
+  const is_registration_open = payload.is_registration_open !== undefined
+    ? payload.is_registration_open
+    : (payload.Is_Active !== undefined ? payload.Is_Active : (existing.is_registration_open ?? true));
+  const rubric_link = payload.rubric_link !== undefined
+    ? payload.rubric_link
+    : (payload.Rubric_Link !== undefined ? payload.Rubric_Link : (existing.rubric_link || ''));
+  const rules_link = payload.rules_link !== undefined
+    ? payload.rules_link
+    : (payload.Rules_Link !== undefined ? payload.Rules_Link : (existing.rules_link || ''));
+  const is_judging_open = payload.is_judging_open !== undefined
+    ? payload.is_judging_open
+    : (payload.System_Lock !== undefined ? !payload.System_Lock : (existing.is_judging_open ?? true));
+  const system_lock = !is_judging_open;
+  const categories = payload.categories || payload.Category_Group_Map || existing.Category_Group_Map;
+
+  const incomingSender = payload.sender_config;
+  const baseSender = existing.sender_config || DEFAULT_EMAIL_DRAFTS.sender_config;
+  let mergedSender = baseSender;
+  if (incomingSender !== undefined) {
+    const parsedIncoming = typeof incomingSender === 'string' ? JSON.parse(incomingSender) : incomingSender;
+    mergedSender = {
+      ...baseSender,
+      ...parsedIncoming,
+      draft_images: {
+        ...(baseSender.draft_images || {}),
+        ...((parsedIncoming && parsedIncoming.draft_images) || {})
+      },
+      cert_templates: {
+        ...(baseSender.cert_templates || {}),
+        ...((parsedIncoming && parsedIncoming.cert_templates) || {})
+      }
+    };
+  }
+  const senderJson = JSON.stringify(mergedSender);
+
+  const confirm_subject = payload.email_confirm_subject ?? payload.email_subject ?? existing.email_confirm_subject ?? DEFAULT_EMAIL_DRAFTS.confirm_subject;
+  const confirm_body = payload.email_confirm_body ?? payload.email_body ?? existing.email_confirm_body ?? DEFAULT_EMAIL_DRAFTS.confirm_body;
+  const remind_subject = payload.email_remind_subject ?? existing.email_remind_subject ?? DEFAULT_EMAIL_DRAFTS.remind_subject;
+  const remind_body = payload.email_remind_body ?? existing.email_remind_body ?? DEFAULT_EMAIL_DRAFTS.remind_body;
+  const result_subject = payload.email_result_subject ?? existing.email_result_subject ?? DEFAULT_EMAIL_DRAFTS.result_subject;
+  const result_body = payload.email_result_body ?? existing.email_result_body ?? DEFAULT_EMAIL_DRAFTS.result_body;
+  const export_folder_id = payload.export_folder_id !== undefined
+    ? extractDriveFolderId(payload.export_folder_id)
+    : (payload.Export_Folder_ID !== undefined ? extractDriveFolderId(payload.Export_Folder_ID) : (existing.export_folder_id || ''));
 
   const lastRow = yearSheet.getLastRow();
   let rowIndex = -1;
@@ -784,7 +824,7 @@ function renderTeamEmailContent(subjectTpl, bodyTpl, team, finalResult, teamScor
   };
 }
 
-function dispatchEmailMessage(recipientCsv, subject, plainBody, htmlBody, senderConfig, inlineImages) {
+function dispatchEmailMessage(recipientCsv, subject, plainBody, htmlBody, senderConfig, inlineImages, attachments) {
   const cfg = senderConfig || {};
   const senderName = String(cfg.sender_name || '115學年度宜蘭縣簡報達人擂台賽工作小組').trim();
   const fromAlias = String(cfg.from_alias || '').trim();
@@ -799,6 +839,9 @@ function dispatchEmailMessage(recipientCsv, subject, plainBody, htmlBody, sender
   if (bccSelf) mailOptions.bcc = replyTo;
   if (inlineImages && Object.keys(inlineImages).length > 0) {
     mailOptions.inlineImages = inlineImages;
+  }
+  if (Array.isArray(attachments) && attachments.length > 0) {
+    mailOptions.attachments = attachments;
   }
 
   // 若有指定公用信箱別名 (Alias)，優先嘗試透過 GmailApp 以別名寄出
@@ -1257,4 +1300,480 @@ function processGetDriveImages(ss, payload) {
       data: null
     };
   }
+}
+
+/**
+ * 透過 Google 簡報 (Slides) 範本套印並轉存為個人專屬 PDF Blob
+ * 支援標籤：{{學年度}} {{參賽組別}} {{隊伍名稱}} {{隊名}} {{學校}} {{班級}} {{姓名}} {{學生姓名}} {{指導老師姓名}} {{作品名稱}} {{獎項}} {{證書編號}}
+ */
+function generateCertificatePdfBlob(ss, year, templateIdOrUrl, certData, savePdfToDrive) {
+  const tplId = extractDriveFileId(templateIdOrUrl);
+  if (!tplId) {
+    throw new Error('未設定 Google 簡報證書範本 ID');
+  }
+  const tplFile = DriveApp.getFileById(tplId);
+  const safeName = String(certData.recipient_name || '選手').replace(/[\\/:*?"<>|]/g, '_');
+  const safeSchool = String(certData.school || '').replace(/[\\/:*?"<>|]/g, '_');
+  const safeAward = String(certData.award || '特色獎').replace(/[\\/:*?"<>|]/g, '_');
+  const pdfFileName = `${year}簡報達人_${safeAward}_${safeSchool}_${safeName}.pdf`;
+
+  const tempCopy = tplFile.makeCopy(`_TEMP_CERT_${year}_${Date.now()}_${safeName}`);
+  const copyId = tempCopy.getId();
+
+  try {
+    const pres = SlidesApp.openById(copyId);
+    const replacements = {
+      '{{學年度}}': String(year || '115'),
+      '{{參賽組別}}': String(certData.category || ''),
+      '{{隊伍名稱}}': String(certData.team_name || ''),
+      '{{隊名}}': String(certData.team_name || ''),
+      '{{學校}}': String(certData.school || ''),
+      '{{班級}}': String(certData.class_name || ''),
+      '{{姓名}}': String(certData.recipient_name || ''),
+      '{{學生姓名}}': String(certData.recipient_name || ''),
+      '{{指導老師姓名}}': String(certData.recipient_name || ''),
+      '{{作品名稱}}': String(certData.work_title || ''),
+      '{{獎項}}': String(certData.award || ''),
+      '{{證書編號}}': String(certData.cert_no || '')
+    };
+
+    Object.keys(replacements).forEach(tag => {
+      pres.replaceAllText(tag, replacements[tag]);
+    });
+    pres.saveAndClose();
+
+    const pdfBlob = DriveApp.getFileById(copyId).getAs('application/pdf').setName(pdfFileName);
+
+    if (savePdfToDrive) {
+      try {
+        const rootId = typeof getExportRootFolderId === 'function'
+          ? getExportRootFolderId(ss, year)
+          : '';
+        if (rootId) {
+          const rootFolder = DriveApp.getFolderById(rootId);
+          const yearName = `${year}學年度`;
+          let yearFolder = rootFolder.getFoldersByName(yearName).hasNext()
+            ? rootFolder.getFoldersByName(yearName).next()
+            : rootFolder.createFolder(yearName);
+          let certFolder = yearFolder.getFoldersByName('電子證書').hasNext()
+            ? yearFolder.getFoldersByName('電子證書').next()
+            : yearFolder.createFolder('電子證書');
+          const oldFiles = certFolder.getFilesByName(pdfFileName);
+          while (oldFiles.hasNext()) {
+            oldFiles.next().setTrashed(true);
+          }
+          certFolder.createFile(pdfBlob);
+        }
+      } catch (saveErr) {
+        Logger.log('savePdfToDrive warning: ' + saveErr.toString());
+      }
+    }
+
+    return pdfBlob;
+  } finally {
+    try {
+      DriveApp.getFileById(copyId).setTrashed(true);
+    } catch (trashErr) {
+      Logger.log('trash temp copy warning: ' + trashErr.toString());
+    }
+  }
+}
+
+/**
+ * 合併更新 Teams AA 欄 Memo 中的 [證書:MM/dd HH:mm(S1,S2,T1)] 角色狀態
+ */
+function mergeMemoCertificateRoles(oldMemo, newRoles, nowTimeStr, alsoAddResultTag) {
+  let parts = String(oldMemo || '').trim()
+    ? String(oldMemo).trim().split(/(?=\[)/).map(s => s.trim()).filter(Boolean)
+    : [];
+
+  const existingRoleSet = new Set();
+  const certIdx = parts.findIndex(p => p.startsWith('[證書:'));
+  if (certIdx !== -1) {
+    const m = parts[certIdx].match(/\(([^)]+)\)/);
+    if (m && m[1]) {
+      m[1].split(',').map(r => r.trim()).filter(Boolean).forEach(r => existingRoleSet.add(r));
+    }
+    parts.splice(certIdx, 1);
+  }
+  (newRoles || []).forEach(r => existingRoleSet.add(r));
+
+  const ordered = ['S1', 'S2', 'S3', 'T1', 'T2'].filter(r => existingRoleSet.has(r));
+  const certTag = ordered.length > 0
+    ? `[證書:${nowTimeStr}(${ordered.join(',')})]`
+    : `[證書:${nowTimeStr}]`;
+  parts.push(certTag);
+
+  if (alsoAddResultTag) {
+    parts = parts.filter(p => !p.startsWith('[成績通知:'));
+    parts.push(`[成績通知:${nowTimeStr}]`);
+  }
+
+  return parts.join(' ');
+}
+
+/**
+ * 測試產生 1 張電子證書 PDF 並寄送到管理員測試信箱
+ */
+function processTestCertificate(ss, payload) {
+  const testEmail = String(payload.test_email || '').trim();
+  if (!testEmail || !testEmail.includes('@')) {
+    return { status: 'error', message: '請先輸入有效的測試收件人 Email！', data: null };
+  }
+
+  const reqYear = String(payload.year || payload.competition_year || 115);
+  const cfgRes = processGetSystemConfig(ss, { year: reqYear });
+  const sysCfg = (cfgRes.status === 'success' && cfgRes.data) ? cfgRes.data : {};
+  const senderConfig = payload.sender_config || sysCfg.sender_config || DEFAULT_EMAIL_DRAFTS.sender_config;
+  const certTpls = (senderConfig && senderConfig.cert_templates) || {};
+
+  const targetType = String(payload.test_target || 'student_pres_star'); // student_pres_star | student_learn_star | teacher_pres_star | teacher_learn_star
+  const templateId = extractDriveFileId(payload.template_id || certTpls[targetType] || '');
+  if (!templateId) {
+    return { status: 'error', message: '請先填入該項目對應的 Google 簡報範本網址或 ID！', data: null };
+  }
+
+  // 若未指定 sample_team_id，自動挑作品名稱最長的隊伍測試防爆框
+  const teamsRes = processGetAllTeams(ss, { year: reqYear });
+  const allTeams = (teamsRes.status === 'success' && Array.isArray(teamsRes.data)) ? teamsRes.data : [];
+  let sampleTeam = null;
+  if (payload.sample_team_id === '__LONGEST__') {
+    sampleTeam = [...allTeams].sort((a, b) =>
+      String(b.work_title || '').length - String(a.work_title || '').length
+    )[0];
+  } else if (payload.sample_team_id) {
+    sampleTeam = allTeams.find(t => String(t.team_id) === String(payload.sample_team_id));
+  }
+  if (!sampleTeam) sampleTeam = allTeams[0];
+
+  const isTeacher = targetType.startsWith('teacher_');
+  const awardName = targetType.includes('learn_star') ? '學習之星' : '簡報之星';
+  const catStr = sampleTeam ? String(sampleTeam.category || '') : '宜蘭在地國中組';
+  const schoolStr = sampleTeam ? String(sampleTeam.school || '') : '宜蘭國中（測試）';
+  const workTitleStr = sampleTeam ? String(sampleTeam.work_title || '') : '蘭陽文化探究簡報（測試作品名稱）';
+  const teamNameRaw = sampleTeam ? String(sampleTeam.team_name || sampleTeam.group_name || '').trim() : '';
+  const teamNameStr = (teamNameRaw && teamNameRaw !== catStr) ? teamNameRaw : '測試隊伍';
+  const recipientName = sampleTeam
+    ? (isTeacher ? (sampleTeam.teacher1_name || '陳大文') : (sampleTeam.student1_name || '王小明'))
+    : (isTeacher ? '陳大文' : '王小明');
+  const className = (!isTeacher && sampleTeam) ? String(sampleTeam.student1_class || '八年一班') : '';
+  const certNo = `${reqYear}-${sampleTeam ? sampleTeam.team_id : 'TEST'}-${isTeacher ? 'T1' : 'S1'}`;
+
+  const pdfBlob = generateCertificatePdfBlob(ss, reqYear, templateId, {
+    category: catStr,
+    team_name: teamNameStr,
+    school: schoolStr,
+    class_name: className,
+    recipient_name: recipientName,
+    work_title: workTitleStr,
+    award: awardName,
+    cert_no: certNo
+  }, false);
+
+  const subj = `[測試證書] ${reqYear}學年度簡報達人擂台賽「${awardName}」電子證書測試 — ${schoolStr} ${recipientName}`;
+  const plain = `您好：\n\n這是電子證書套印測試信，隨信附上系統依 Google 簡報範本自動產生的 PDF 證書。\n\n• 受獎人：${recipientName}${className ? '（' + className + '）' : ''}\n• 學校／組別：${schoolStr}｜${catStr}\n• 隊伍名稱：${teamNameStr}\n• 作品名稱：${workTitleStr}\n• 獎項／編號：${awardName}（${certNo}）`;
+  const html = `<div style="font-family:'Noto Sans TC',sans-serif;padding:18px;border:1px solid #d6d3d1;border-radius:10px;background:#fff;"><h3 style="margin:0 0 10px;color:#4E342E;">電子證書套印測試成功</h3><p style="font-size:14px;line-height:1.7;color:#333;">請點開下方附件 PDF 檢查文字位置、字級與是否折行溢出：</p><ul style="font-size:13px;color:#444;line-height:1.8;"><li><b>受獎人</b>：${escapeHtmlStr(recipientName)}${className ? '（' + escapeHtmlStr(className) + '）' : ''}</li><li><b>學校與組別</b>：${escapeHtmlStr(schoolStr)}｜${escapeHtmlStr(catStr)}</li><li><b>隊伍名稱</b>：${escapeHtmlStr(teamNameStr)}</li><li><b>作品名稱</b>：${escapeHtmlStr(workTitleStr)}</li><li><b>獎項與編號</b>：${escapeHtmlStr(awardName)}（${escapeHtmlStr(certNo)}）</li></ul></div>`;
+
+  dispatchEmailMessage(testEmail, subj, plain, html, senderConfig, null, [pdfBlob]);
+  const mailEnv = getMailEnvironmentInfo();
+
+  return {
+    status: 'success',
+    message: `✅ 測試證書 PDF 已寄出至 ${testEmail}（檔名：${pdfBlob.getName()}）`,
+    data: { file_name: pdfBlob.getName(), mail_env: mailEnv }
+  };
+}
+
+/**
+ * 批次或單人產生並寄送電子證書（支援同步夾帶成績通知內容、無信箱學生由老師代轉、同老師多隊合併寄送）
+ */
+function processSendCertificates(ss, payload) {
+  const reqYear = String(payload.year || payload.competition_year || 115);
+  const targetTeamIds = Array.isArray(payload.team_ids) ? payload.team_ids.map(id => String(id).trim()).filter(Boolean) : [];
+  const targetRoles = Array.isArray(payload.target_roles) ? payload.target_roles : null; // null = 全部有效成員; 或 ['S1'], ['T1'] 等
+  const includeResultMail = payload.include_result_mail !== false; // 預設同步附上成績通知內文 (每人只收1封信)
+  const mergeTeacherEmails = !!payload.merge_teacher_emails;
+
+  if (targetTeamIds.length === 0) {
+    return { status: 'error', message: '未選擇任何隊伍！', data: null };
+  }
+
+  const cfgRes = processGetSystemConfig(ss, { year: reqYear });
+  if (cfgRes.status !== 'success' || !cfgRes.data) {
+    return { status: 'error', message: '無法讀取系統設定', data: null };
+  }
+  const sysCfg = cfgRes.data;
+  const senderConfig = payload.sender_config || sysCfg.sender_config || DEFAULT_EMAIL_DRAFTS.sender_config;
+  const certTpls = (senderConfig && senderConfig.cert_templates) || {};
+  const savePdfToDrive = !!certTpls.save_pdf_to_drive;
+
+  const subjectTpl = payload.subject || sysCfg.email_result_subject || DEFAULT_EMAIL_DRAFTS.result_subject;
+  const bodyTpl = payload.body || sysCfg.email_result_body || DEFAULT_EMAIL_DRAFTS.result_body;
+  const draftImages = (senderConfig && senderConfig.draft_images) || {};
+  const draftImageId = includeResultMail ? extractDriveFileId(draftImages.result || '') : '';
+  const inlineImages = draftImageId ? getInlineImageBlob(draftImageId) : null;
+
+  const teamSheet = ss.getSheetByName('Teams');
+  if (!teamSheet) return { status: 'error', message: '找不到 Teams 資料表', data: null };
+  ensureTeamsSheetColumns(teamSheet);
+
+  const allTeams = (processGetAllTeams(ss, { year: reqYear }).data) || [];
+  const allScores = (processGetJudgeScores(ss, { year: reqYear }).data) || [];
+  const finalResultsMap = {};
+  const finalSheet = ss.getSheetByName('Final_Results');
+  if (finalSheet && finalSheet.getLastRow() > 1) {
+    const fRows = finalSheet.getRange(2, 1, finalSheet.getLastRow() - 1, 9).getValues();
+    fRows.forEach(r => {
+      if (String(r[0]) === reqYear) {
+        finalResultsMap[String(r[3]).trim()] = {
+          rank_award: String(r[6] || '').trim(),
+          feature_award: String(r[7] || '').trim()
+        };
+      }
+    });
+  }
+
+  const lastRow = teamSheet.getLastRow();
+  const sheetIds = lastRow > 1 ? teamSheet.getRange(2, 1, lastRow - 1, 1).getValues().map(r => String(r[0]).trim()) : [];
+  const nowTimeStr = Utilities.formatDate(new Date(), 'Asia/Taipei', 'MM/dd HH:mm');
+
+  const isValidEmail = (em) => {
+    const s = String(em || '').trim();
+    return s && s !== '無' && s !== '略' && s !== '-' && s.includes('@');
+  };
+
+  let sentEmailsCount = 0;
+  let generatedCertsCount = 0;
+  const skippedNotes = [];
+  const updatedMemos = {};
+  const teacherQueueMap = {}; // mergeTeacherEmails 用：{ emailLower: { email, items: [{ team, fResult, tScores, rendered, pdfBlobs, forwardedNames, rolesSent }] } }
+  const teamSentRolesMap = {}; // { tid: Set(['S1', ...]) }
+
+  targetTeamIds.forEach(tid => {
+    const team = allTeams.find(t => String(t.team_id).trim() === tid);
+    if (!team) return;
+
+    const fResult = finalResultsMap[tid] || { rank_award: '', feature_award: '' };
+    const featureAward = fResult.feature_award;
+    if (featureAward !== '簡報之星' && featureAward !== '學習之星') {
+      skippedNotes.push(`${team.school || ''}《${team.work_title || ''}》（未獲簡報之星或學習之星）`);
+      return;
+    }
+
+    const stuTplId = extractDriveFileId(featureAward === '簡報之星' ? certTpls.student_pres_star : certTpls.student_learn_star);
+    const teaTplId = extractDriveFileId(featureAward === '簡報之星' ? certTpls.teacher_pres_star : certTpls.teacher_learn_star);
+    if (!stuTplId && !teaTplId) {
+      skippedNotes.push(`${team.school || ''}（尚未設定「${featureAward}」Google 簡報證書範本）`);
+      return;
+    }
+
+    const catStr = String(team.category || team.Category || '');
+    const schoolStr = String(team.school || team.School || '');
+    const workTitleStr = String(team.work_title || team.Work_Title || '');
+    const teamNameRaw = String(team.team_name || team.Team_Name || team.group_name || '').trim();
+    const teamNameStr = (teamNameRaw && teamNameRaw !== catStr) ? teamNameRaw : workTitleStr;
+    const tScores = allScores.filter(s => String(s.team_id).trim() === tid);
+
+    const renderedResult = includeResultMail
+      ? renderTeamEmailContent(subjectTpl, bodyTpl, team, fResult, tScores, inlineImages ? draftImageId : '')
+      : null;
+
+    teamSentRolesMap[tid] = new Set();
+    const forwardedBlobsForTeacher = [];
+    const forwardedStudentNames = [];
+    const forwardedStudentRoles = [];
+
+    // A. 處理學生 1~3
+    [1, 2, 3].forEach(idx => {
+      const roleCode = `S${idx}`;
+      if (targetRoles && !targetRoles.includes(roleCode)) return;
+      const sName = String(team[`student${idx}_name`] || '').trim();
+      if (!sName) return;
+      const sClass = String(team[`student${idx}_class`] || '').trim();
+      const sEmail = String(team[`student${idx}_email`] || '').trim();
+
+      if (!stuTplId) {
+        skippedNotes.push(`${schoolStr} ${sName}（缺少學生證書範本）`);
+        return;
+      }
+
+      const certNo = `${reqYear}-${tid}-${roleCode}`;
+      const pdfBlob = generateCertificatePdfBlob(ss, reqYear, stuTplId, {
+        category: catStr,
+        team_name: teamNameStr,
+        school: schoolStr,
+        class_name: sClass,
+        recipient_name: sName,
+        work_title: workTitleStr,
+        award: featureAward,
+        cert_no: certNo
+      }, savePdfToDrive);
+      generatedCertsCount++;
+
+      if (isValidEmail(sEmail)) {
+        const subj = renderedResult
+          ? `${renderedResult.subject}（含 ${sName} 個人電子證書）`
+          : `【電子證書】${reqYear}簡報達人擂台賽「${featureAward}」獎狀 — ${schoolStr} ${sName}`;
+        const plain = renderedResult
+          ? `${renderedResult.plainBody}\n\n★ 隨信附上 ${sName} 同學專屬「${featureAward}」電子證書 PDF 乙份，請自行下載留存！`
+          : `${sName} 同學您好：\n\n恭喜於「${reqYear}學年度宜蘭縣簡報達人擂台賽」榮獲【${featureAward}】肯定！\n隨信附上您的個人專屬電子證書 PDF 乙份（隊伍：${teamNameStr}／作品：《${workTitleStr}》）。`;
+        const extraHtml = `<div style="margin:12px 0;padding:12px 16px;background:#ECFDF5;border:1px solid #6EE7B7;border-radius:8px;color:#065F46;font-weight:bold;">★ 隨信已附上「${escapeHtmlStr(sName)}」同學專屬【${escapeHtmlStr(featureAward)}】電子證書 PDF 乙份，請點擊信件下方附件下載保存。</div>`;
+        const html = renderedResult
+          ? renderedResult.htmlBody.replace('</body>', '') + extraHtml
+          : `<div style="font-family:'Noto Sans TC',sans-serif;max-width:640px;margin:0 auto;padding:20px;border:1px solid #d6d3d1;border-radius:10px;background:#fff;">${extraHtml}<p style="font-size:14px;line-height:1.7;">${escapeHtmlStr(sName)} 同學您好：<br>恭喜貴隊（${escapeHtmlStr(schoolStr)}【${escapeHtmlStr(teamNameStr)}】）於「${escapeHtmlStr(reqYear)}學年度宜蘭縣簡報達人擂台賽」榮獲【${escapeHtmlStr(featureAward)}】！請下載附件保存您的個人專屬電子證書。</p></div>`;
+
+        dispatchEmailMessage(sEmail, subj, plain, html, senderConfig, inlineImages, [pdfBlob]);
+        sentEmailsCount++;
+        teamSentRolesMap[tid].add(roleCode);
+      } else {
+        forwardedBlobsForTeacher.push(pdfBlob);
+        forwardedStudentNames.push(sName);
+        forwardedStudentRoles.push(roleCode);
+      }
+    });
+
+    // B. 處理指導老師 1~2
+    const validTeachers = [];
+    [1, 2].forEach(idx => {
+      const roleCode = `T${idx}`;
+      const tName = String(team[`teacher${idx}_name`] || '').trim();
+      const tEmail = String(team[`teacher${idx}_email`] || '').trim();
+      if (tName && isValidEmail(tEmail)) {
+        validTeachers.push({ roleCode, tName, tEmail });
+      }
+    });
+
+    // 若未指定個別角色且有待代轉的學生證書但老師皆未選到，交給第一位有效老師
+    const teacherTargets = validTeachers.filter(vt => !targetRoles || targetRoles.includes(vt.roleCode));
+    if (forwardedBlobsForTeacher.length > 0 && teacherTargets.length === 0 && validTeachers.length > 0) {
+      teacherTargets.push(validTeachers[0]);
+    }
+
+    if (forwardedBlobsForTeacher.length > 0 && teacherTargets.length === 0) {
+      skippedNotes.push(`${schoolStr} 學生（${forwardedStudentNames.join('、')}）及指導老師皆無有效信箱，無法寄送`);
+    }
+
+    teacherTargets.forEach((vt, vIdx) => {
+      const wantsTeacherCert = !targetRoles || targetRoles.includes(vt.roleCode);
+      const pdfsForThisTeacher = [];
+
+      if (wantsTeacherCert && teaTplId) {
+        const certNo = `${reqYear}-${tid}-${vt.roleCode}`;
+        const tBlob = generateCertificatePdfBlob(ss, reqYear, teaTplId, {
+          category: catStr,
+          team_name: teamNameStr,
+          school: schoolStr,
+          class_name: '',
+          recipient_name: vt.tName,
+          work_title: workTitleStr,
+          award: featureAward,
+          cert_no: certNo
+        }, savePdfToDrive);
+        pdfsForThisTeacher.push(tBlob);
+        generatedCertsCount++;
+        teamSentRolesMap[tid].add(vt.roleCode);
+      }
+
+      // 第一位接收的老師順便幫忙代轉沒填信箱的學生證書
+      let forwardedNamesHere = [];
+      if (vIdx === 0 && forwardedBlobsForTeacher.length > 0) {
+        forwardedBlobsForTeacher.forEach(b => pdfsForThisTeacher.push(b));
+        forwardedNamesHere = [...forwardedStudentNames];
+        forwardedStudentRoles.forEach(r => teamSentRolesMap[tid].add(r));
+      }
+
+      if (pdfsForThisTeacher.length === 0 && !includeResultMail) return;
+
+      if (mergeTeacherEmails) {
+        const key = vt.tEmail.toLowerCase();
+        if (!teacherQueueMap[key]) {
+          teacherQueueMap[key] = { email: vt.tEmail, name: vt.tName, items: [] };
+        }
+        teacherQueueMap[key].items.push({
+          tid, schoolStr, catStr, teamNameStr, workTitleStr, featureAward,
+          renderedResult, pdfs: pdfsForThisTeacher, forwardedNames: forwardedNamesHere
+        });
+      } else {
+        const forwardNoteText = forwardedNamesHere.length > 0
+          ? `\n※ 另附參賽同學（${forwardedNamesHere.join('、')}）之個人電子證書 PDF，因學生未登記信箱，敬請老師協助轉交，謝謝您！`
+          : '';
+        const forwardNoteHtml = forwardedNamesHere.length > 0
+          ? `<div style="margin:10px 0;padding:10px 14px;background:#FFFBEB;border:1px solid #FCD34D;border-radius:8px;color:#92400E;font-size:13px;font-weight:bold;">※ 另附參賽同學（${escapeHtmlStr(forwardedNamesHere.join('、'))}）之個人電子證書 PDF（因學生未留存 Email），敬請老師協助轉交，感謝您！</div>`
+          : '';
+        const certBoxHtml = `<div style="margin:10px 0;padding:12px 16px;background:#ECFDF5;border:1px solid #6EE7B7;border-radius:8px;color:#065F46;font-weight:bold;">★ 隨信附上「${escapeHtmlStr(vt.tName)}」老師專屬指導電子證書 PDF，請於附件下載保存。</div>`;
+
+        const subj = renderedResult
+          ? `${renderedResult.subject}（含指導證書 PDF）`
+          : `【指導證書】${reqYear}簡報達人擂台賽「${featureAward}」指導證書 — ${schoolStr} ${vt.tName} 老師`;
+        const plain = renderedResult
+          ? `${renderedResult.plainBody}\n\n★ 隨信附上 ${vt.tName} 老師指導電子證書 PDF 乙份。${forwardNoteText}`
+          : `${vt.tName} 老師您好：\n\n感謝您指導 ${schoolStr}【${teamNameStr}】參與「${reqYear}學年度宜蘭縣簡報達人擂台賽」榮獲【${featureAward}】！隨信附上您的專屬指導電子證書 PDF。${forwardNoteText}`;
+        const html = renderedResult
+          ? `${renderedResult.htmlBody}${certBoxHtml}${forwardNoteHtml}`
+          : `<div style="font-family:'Noto Sans TC',sans-serif;max-width:640px;margin:0 auto;padding:20px;border:1px solid #d6d3d1;border-radius:10px;background:#fff;">${certBoxHtml}${forwardNoteHtml}<p style="font-size:14px;line-height:1.7;">${escapeHtmlStr(vt.tName)} 老師您好：<br>感謝您指導 ${escapeHtmlStr(schoolStr)}【${escapeHtmlStr(teamNameStr)}】（作品：《${escapeHtmlStr(workTitleStr)}》）榮獲【${escapeHtmlStr(featureAward)}】，請於附件下載保存電子證書。</p></div>`;
+
+        dispatchEmailMessage(vt.tEmail, subj, plain, html, senderConfig, inlineImages, pdfsForThisTeacher);
+        sentEmailsCount++;
+      }
+    });
+  });
+
+  // C. 若勾選「同位指導老師多隊合併為 1 封信」
+  if (mergeTeacherEmails) {
+    Object.keys(teacherQueueMap).forEach(key => {
+      const entry = teacherQueueMap[key];
+      const allPdfs = [];
+      const summaryLines = [];
+      const summaryHtmlParts = [];
+
+      entry.items.forEach((it, idx) => {
+        it.pdfs.forEach(b => allPdfs.push(b));
+        const fw = it.forwardedNames.length > 0 ? `（含代轉學生：${it.forwardedNames.join('、')}）` : '';
+        summaryLines.push(`${idx + 1}. 【${it.teamNameStr}】《${it.workTitleStr}》— 榮獲 ${it.featureAward} ${fw}`);
+        summaryHtmlParts.push(
+          `<div style="margin:10px 0;padding:12px 14px;background:#FFFDF7;border:1px solid #E6D5B8;border-radius:8px;">` +
+          `<div style="font-weight:bold;color:#4E342E;font-size:14px;">${idx + 1}. ${escapeHtmlStr(it.schoolStr)}【${escapeHtmlStr(it.teamNameStr)}】— 榮獲【${escapeHtmlStr(it.featureAward)}】</div>` +
+          `<div style="font-size:13px;color:#555;margin-top:4px;">組別：${escapeHtmlStr(it.catStr)}｜作品：《${escapeHtmlStr(it.workTitleStr)}》</div>` +
+          (it.forwardedNames.length > 0 ? `<div style="font-size:12px;color:#92400E;margin-top:4px;font-weight:bold;">※ 含代轉無信箱學生證書：${escapeHtmlStr(it.forwardedNames.join('、'))}</div>` : '') +
+          (it.renderedResult ? `<div style="margin-top:8px;padding-top:8px;border-top:1px dashed #E0D4C3;">${it.renderedResult.htmlBody}</div>` : '') +
+          `</div>`
+        );
+      });
+
+      const subj = `【成績與電子證書彙整】${reqYear}簡報達人擂台賽（共 ${entry.items.length} 隊）— ${entry.name} 老師`;
+      const plain = `${entry.name} 老師您好：\n\n感謝您辛勤指導多支隊伍參與「${reqYear}學年度宜蘭縣簡報達人擂台賽」，為方便您查閱，特將您指導之 ${entry.items.length} 隊成績與個人指導電子證書 PDF（共 ${allPdfs.length} 份）彙整於本信附件：\n\n${summaryLines.join('\n')}`;
+      const html = `<div style="font-family:'Noto Sans TC',sans-serif;max-width:680px;margin:0 auto;padding:20px;border:2px solid #4E342E;border-radius:12px;background:#fff;"><h3 style="margin:0 0 10px;color:#3E2723;">${escapeHtmlStr(entry.name)} 老師您好（共指導 ${entry.items.length} 隊成績與證書彙整）</h3><p style="font-size:14px;color:#333;">為避免多封信件洗版，已將您指導各隊之成績與專屬電子證書 PDF（共 ${allPdfs.length} 份）集中於下方附件，請下載保存：</p>${summaryHtmlParts.join('')}</div>`;
+
+      dispatchEmailMessage(entry.email, subj, plain, html, senderConfig, null, allPdfs);
+      sentEmailsCount++;
+    });
+  }
+
+  // D. 回寫 Teams AA 欄 Memo
+  targetTeamIds.forEach(tid => {
+    const sentRoles = teamSentRolesMap[tid];
+    if (!sentRoles || sentRoles.size === 0) return;
+    const team = allTeams.find(t => String(t.team_id).trim() === tid);
+    const rowIdx = sheetIds.findIndex(id => id === tid);
+    if (rowIdx !== -1 && team) {
+      const newMemo = mergeMemoCertificateRoles(team.memo || '', Array.from(sentRoles), nowTimeStr, includeResultMail);
+      teamSheet.getRange(rowIdx + 2, 27).setValue(newMemo);
+      updatedMemos[tid] = newMemo;
+    }
+  });
+
+  SpreadsheetApp.flush();
+  const mailEnv = getMailEnvironmentInfo();
+
+  return {
+    status: 'success',
+    message: `🎉 證書作業完成！共產生 ${generatedCertsCount} 份 PDF 證書、寄出 ${sentEmailsCount} 封信件${skippedNotes.length > 0 ? `（略過 ${skippedNotes.length} 項）` : ''}。`,
+    data: {
+      generated_certs_count: generatedCertsCount,
+      sent_emails_count: sentEmailsCount,
+      skipped_notes: skippedNotes,
+      updated_memos: updatedMemos,
+      mail_env: mailEnv
+    }
+  };
 }
